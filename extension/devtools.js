@@ -57,6 +57,10 @@ async function syncFetch(tabId) {
  * 1,5 à 3 s ; sans `assets.alicdn.com/g/lzd_sec/` (anti-robot Lazada/Alibaba : epssw.js, LWSC-G)
  * elle reste derrière, et la page (prix, coupons) s'affiche toujours. Bloquer `g/AWSC/` ne changeait rien.
  * cdpPattern : seules ces requêtes sont suspendues (pas toutes celles d'alicdn.com, images comprises).
+ * Les onglets de l'utilisateur se volaient aussi le focus entre eux (deux fiches AliExpress ouvertes) :
+ * la même adresse est bloquée partout, sur les pages AliExpress seulement, par la règle déclarative
+ * rules/blocages.json (manifest.json). Cette liste reste pour les navigateurs sans cette règle et pour
+ * que le blocage figure dans la liste d'interception de l'onglet.
  */
 const AGENT_TAB_BLOCKS = [
   { urlPattern: "*://assets.alicdn.com/g/lzd_sec/*", cdpPattern: "*://assets.alicdn.com/g/lzd_sec/*", why: "anti-robot Alibaba qui vole le focus" },

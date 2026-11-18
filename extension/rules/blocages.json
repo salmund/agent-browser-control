@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "urlFilter": "||assets.alicdn.com/g/lzd_sec/",
+      "initiatorDomains": ["aliexpress.com", "aliexpress.us", "aliexpress.ru"],
+      "resourceTypes": ["script", "xmlhttprequest", "sub_frame", "other"]
+    }
+  }
+]

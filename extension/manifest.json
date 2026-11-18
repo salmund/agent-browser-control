@@ -15,8 +15,14 @@
     "offscreen",
     "downloads",
     "history",
-    "notifications"
+    "notifications",
+    "declarativeNetRequestWithHostAccess"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "blocages", "enabled": true, "path": "rules/blocages.json" }
+    ]
+  },
   "host_permissions": [
     "<all_urls>"
   ],
