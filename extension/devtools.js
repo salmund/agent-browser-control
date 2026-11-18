@@ -45,9 +45,39 @@ async function syncFetch(tabId) {
     await cdp(tabId, "Fetch.disable").catch(() => {});
     return;
   }
-  const globs = [...new Set(rules.map((r) => interceptPatternFor(r.urlPattern)))];
+  const globs = [...new Set(rules.map((r) => r.cdpPattern ?? interceptPatternFor(r.urlPattern)))];
   const patterns = (globs.includes("*") ? ["*"] : globs).map((urlPattern) => ({ urlPattern, requestStage: "Request" }));
   await cdp(tabId, "Fetch.enable", { patterns });
+}
+
+/**
+ * Scripts bloqués d'office dans les onglets des agents (jamais dans ceux de l'utilisateur, où ABC ne
+ * s'attache pas) parce qu'ils font passer l'onglet de l'agent au premier plan et volent ainsi le focus.
+ * Mesuré le 18/11/2026 : une fiche AliExpress ouverte en arrière-plan devenait l'onglet actif après
+ * 1,5 à 3 s ; sans `assets.alicdn.com/g/lzd_sec/` (anti-robot Lazada/Alibaba : epssw.js, LWSC-G)
+ * elle reste derrière, et la page (prix, coupons) s'affiche toujours. Bloquer `g/AWSC/` ne changeait rien.
+ * cdpPattern : seules ces requêtes sont suspendues (pas toutes celles d'alicdn.com, images comprises).
+ */
+const AGENT_TAB_BLOCKS = [
+  { urlPattern: "*://assets.alicdn.com/g/lzd_sec/*", cdpPattern: "*://assets.alicdn.com/g/lzd_sec/*", why: "anti-robot Alibaba qui vole le focus" },
+];
+
+/** Pose les blocages d'office sur un onglet d'agent qui vient d'être attaché (bg/cdp.js). */
+async function applyAgentTabBlocks(tabId) {
+  const rules = interceptRules.get(tabId) ?? [];
+  const missing = AGENT_TAB_BLOCKS.filter((b) => !rules.some((r) => r.urlPattern === b.urlPattern));
+  if (!missing.length) return;
+  const added = missing.map((b) => ({
+    id: `rule_${++ruleCounter}`,
+    urlPattern: b.urlPattern,
+    cdpPattern: b.cdpPattern,
+    regex: globToRegex(b.urlPattern),
+    effect: "block",
+    builtin: b.why,
+    hits: 0,
+  }));
+  interceptRules.set(tabId, [...rules, ...added]);
+  await syncFetch(tabId);
 }
 
 chrome.debugger.onEvent.addListener(({ tabId }, method, params) => {
@@ -114,7 +144,7 @@ function describeRule(r) {
     modify_headers: `en-têtes modifiés : ${Object.keys(r.headers ?? {}).join(", ")}`,
     delay: `retarder de ${r.delayMs ?? 2000} ms`,
   }[r.effect];
-  return `- ${r.id} : ${r.method ? `${r.method} ` : ""}${r.urlPattern} → ${what} (${r.hits} requête(s) interceptée(s))`;
+  return `- ${r.id} : ${r.method ? `${r.method} ` : ""}${r.urlPattern} → ${what} (${r.hits} requête(s) interceptée(s))${r.builtin ? ` [d'office : ${r.builtin}]` : ""}`;
 }
 
 async function networkIntercept(agent, args) {

@@ -74,6 +74,9 @@ async function attachNow(tabId) {
   // Meta AI, modales différées…) continuent de fonctionner pendant que l'utilisateur garde
   // son onglet. Installé à chaque attachement (une seule fois par session debugger).
   installVisibilitySpoof(tabId).catch(() => {});
+  // Scripts connus pour faire passer l'onglet de l'agent au premier plan (devtools.js) : bloqués avant
+  // le premier chargement, d'où l'attente.
+  await applyAgentTabBlocks(tabId).catch(() => {});
   // Workers et iframes d'une autre origine ont leur propre cible : on s'y attache aussi, pour voir
   // leur réseau et leurs WebSocket (les flux temps réel passent souvent par un worker).
   await chrome.debugger
