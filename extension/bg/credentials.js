@@ -303,14 +303,32 @@ async function credentialsList(agent, { tabId } = {}) {
   return ok(text(lines.join("\n")));
 }
 
-async function credentialsFill(agent, { tabId, fills, submitRef }) {
-  if (!Array.isArray(fills) || !fills.length) throw new Error("Fournir 'fills' (liste de {ref, slot}).");
+async function credentialsFill(agent, { tabId, fills, slot, submit = true, submitRef }) {
+  let tab = null;
+  if ((!Array.isArray(fills) || !fills.length) && slot !== undefined) {
+    if (!credSlotIdOk(slot)) throw new Error(`Slot invalide : ${JSON.stringify(slot)}.`);
+    tab = await assertOwned(agent, tabId);
+    const frames = await inAllFrames(tabId, "detectLoginFields");
+    const hit = frames.find((f) => f.value?.passwordRef) ?? frames.find((f) => f.value?.loginRef);
+    if (!hit?.value) {
+      throw new Error("Aucun champ de connexion (mot de passe ou identifiant) visible sur la page : préciser 'fills' avec les refs des champs.");
+    }
+    const pref = (r) => (r ? (hit.frameId ? `f${hit.frameId}:${r}` : r) : null);
+    const loginRef = pref(hit.value.loginRef);
+    const passwordRef = pref(hit.value.passwordRef);
+    fills = [
+      ...(loginRef ? [{ ref: loginRef, slot, use: "login" }] : []),
+      ...(passwordRef ? [{ ref: passwordRef, slot }] : []),
+    ];
+    if (!submitRef && submit !== false) submitRef = pref(hit.value.submitRef) ?? undefined;
+  }
+  if (!Array.isArray(fills) || !fills.length) throw new Error("Fournir 'fills' (liste de {ref, slot}) ou 'slot' (détection automatique).");
   for (const f of fills) {
     if (!f?.ref) throw new Error("Chaque remplissage exige 'ref'.");
     if (!credSlotIdOk(f?.slot)) throw new Error(`Slot invalide : ${JSON.stringify(f?.slot)}.`);
     if (f?.use !== undefined && f.use !== "login") throw new Error(`Paramètre 'use' invalide : ${JSON.stringify(f?.use)} (seule valeur acceptée : "login", pour remplir l'identifiant en clair ; sans 'use', remplit le secret).`);
   }
-  const tab = await assertOwned(agent, tabId);
+  tab ??= await assertOwned(agent, tabId);
   const tabHost = (() => {
     try {
       return new URL(tab.url).hostname.toLowerCase();

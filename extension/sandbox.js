@@ -82,7 +82,8 @@ function makeApi(runId, initialTab, output, replay, label) {
     if (typeof t !== "number") throw new Error("Aucun onglet : passer tabId à browser_script, appeler open(url) ou use(tabId).");
     return { tabId: t, ...args };
   };
-  const target = (t) => (Array.isArray(t) ? { coordinate: t } : t ? { ref: t } : {});
+  const isRef = (t) => typeof t === "string" && /^(?:f\d+:)?ref_\d+$/.test(t);
+  const target = (t) => (Array.isArray(t) ? { coordinate: t } : isRef(t) ? { ref: t } : t ? { target: String(t) } : {});
   const parseJs = (text) => {
     try {
       return JSON.parse(text);
@@ -103,8 +104,11 @@ function makeApi(runId, initialTab, output, replay, label) {
     type: async (text, t) => (await must("computer", withTab({ action: "type", text, ...target(t) }))).text,
     key: async (keys) => (await must("computer", withTab({ action: "key", text: keys }))).text,
     fill: async (refOrFields, value) => {
-      if (Array.isArray(refOrFields)) return (await must("form_input", withTab({ fields: refOrFields, submitRef: value }))).text;
-      return (await must("form_input", withTab({ ref: refOrFields, value }))).text;
+      if (Array.isArray(refOrFields)) {
+        const sub = isRef(value) ? { submitRef: value } : value ? { submitTarget: String(value) } : {};
+        return (await must("form_input", withTab({ fields: refOrFields, ...sub }))).text;
+      }
+      return (await must("form_input", withTab({ ...(isRef(refOrFields) ? { ref: refOrFields } : { target: String(refOrFields) }), value }))).text;
     },
     js: async (code, id) => parseJs((await must("javascript", withTab({ code }, id))).text),
     // Onglet de travail en arrière-plan, fermé à la fin du script s'il réussit (sauf keep()). use: false pour
@@ -132,6 +136,30 @@ function makeApi(runId, initialTab, output, replay, label) {
       const body = /<page_content[^>]*>\n?([\s\S]*?)\n?<\/page_content>/.exec(raw)?.[1] ?? raw;
       return { title, url, text: body };
     },
+    // Requête HTTP dans l'onglet courant (avec ses cookies de session, URL relative permise, préfixe anti-XSSI retiré).
+    pageFetch: async (url, { method = "GET", headers, body } = {}, id) => {
+      const init = {
+        method,
+        ...(headers ? { headers: { ...headers } } : {}),
+        ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+      };
+      if (body !== undefined && typeof body !== "string" && (!init.headers || !Object.keys(init.headers).some((k) => k.toLowerCase() === "content-type"))) {
+        init.headers = { ...init.headers, "Content-Type": "application/json" };
+      }
+      const code = `(async () => { const r = await fetch(new URL(${JSON.stringify(String(url))}, location.href).href, { credentials: "include", ...${JSON.stringify(init)} }); const t = await r.text(); return { status: r.status, ok: r.ok, body: t.slice(0, 45000) }; })()`;
+      const out = parseJs((await must("javascript", withTab({ code }, id))).text);
+      if (!out || typeof out !== "object") throw new Error(`pageFetch : réponse inattendue (${String(out).slice(0, 200)})`);
+      const raw = String(out.body ?? "");
+      const cleaned = raw.replace(/^\)\]\}'[^\n]*\n/, "");
+      let json;
+      try {
+        json = JSON.parse(cleaned);
+      } catch {}
+      return { status: Number(out.status) || 0, ok: !!out.ok, body: raw, json };
+    },
+    // Connexion via credentials_fill (détecte identifiant + mot de passe + bouton si fills est omis).
+    login: async (slot = "vaultwarden", { submit = true, fills, submitRef } = {}) =>
+      (await must("credentials_fill", withTab({ slot, submit, ...(fills ? { fills } : {}), ...(submitRef ? { submitRef } : {}) }))).text,
     // Requête HTTP hors page (sans cookies) : API publiques, flux. Ne lève pas sur un statut d'erreur.
     http: async (url, { method = "GET", headers, body } = {}) => {
       const res = await call("devtools", { action: "http", url, method, headers, body });

@@ -442,9 +442,18 @@ export const TOOLS: Tool[] = [
           },
           description: "Ex. [{ref: 'ref_3', slot: 'vaultwarden', use: 'login'}, {ref: 'ref_4', slot: 'vaultwarden'}].",
         },
+        slot: {
+          type: "string",
+          description: "Sans fills : id du slot (ou \"vaultwarden\") à remplir dans le formulaire de connexion détecté sur la page.",
+        },
+        submit: {
+          type: "boolean",
+          default: true,
+          description: "Sans fills : cliquer sur le bouton de connexion détecté après remplissage (défaut true).",
+        },
         submitRef: { type: "string", description: "Bouton de connexion à cliquer ensuite." },
       },
-      required: ["tabId", "fills"],
+      required: ["tabId"],
     },
   },
   {
@@ -618,12 +627,12 @@ export const TOOLS: Tool[] = [
     description:
       "Programme JavaScript async qui enchaîne des actions sans aller-retour avec le modèle (boucles, vérifications en série). " +
       "Bac à sable sans réseau ; il n'agit que par ces fonctions (async sauf use, tab, log) :\n" +
-      "nav(url | 'back' | 'forward' | 'reload') · text(tabId?) · read(filter='interactive') · find(requête) · click(ref | [x, y]) · " +
-      "type(texte, ref?) · key('Enter') · fill(ref, valeur) · js(code, tabId?) : valeur JSON, 50 000 car. max, résumer dans la page " +
+      "nav(url | 'back' | 'forward' | 'reload') · text(tabId?) · read(filter='interactive') · find(requête) · click(ref | libellé | [x, y]) · " +
+      "type(texte, ref | libellé?) · key('Enter') · fill(ref | libellé, valeur) · login(slot='vaultwarden', {submit}?) · js(code, tabId?) : valeur JSON, 50 000 car. max, résumer dans la page " +
       "(String.raw`…` garde les \\d, \\s des regex) · shot() (5 max) · wait(s) · " +
       "waitFor({selector | text | textGone | urlContains | networkIdle, timeout}) · saveImage(ref?, nom?) · dialog(accept, promptText?) · " +
       "open(url, {use?, keep?, wait?}) : onglet de fond (wait: \"dom\" rend la main plus tôt, à toi de relire), fermé à la fin si le script réussit, renvoie son id · close(tabId?) · keep(tabId?) · " +
-      "page(tabId?) : {title, url, text} · http(url, {method, headers, body}?) : {status, ok, body, json} sans cookies · " +
+      "page(tabId?) : {title, url, text} · pageFetch(url, {method, headers, body}?) : {status, ok, body, json} avec les cookies de l'onglet · http(url, {method, headers, body}?) : {status, ok, body, json} sans cookies · " +
       "skill(nom, args) : une fonction d'ABC (search…) · args : arguments passés à browser_script · " +
       "use(tabId) · tab() · call(outil, args) : {text, images, isError} sans lever · log(...).\n" +
       "Les fonctions lèvent une erreur si l'outil échoue. Résultat : valeur du return (JSON) + journal. En échec, la réponse donne " +

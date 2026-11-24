@@ -2580,6 +2580,46 @@
     return { ok: true, host, field: use === "login" ? "identifiant" : "secret" };
   }
 
+  /**
+   * Détecte les champs d'un formulaire de connexion visible (identifiant, mot de passe, bouton de validation)
+   * quand credentials_fill est appelé avec un slot mais sans `fills`.
+   */
+  function detectLoginFields() {
+    const LOGIN_TYPES = new Set(["text", "email", "tel"]);
+    const LOGIN_HINT = /identifiant|utilisateur|username|login|user|email|courriel|mail|matricule|compte/i;
+    const SUBMIT_HINT = /connecter|connexion|valider|continuer|suivant|identifi|sign\s*in|log\s*in|submit|next/i;
+    const inputs = deepQueryAll("input").filter((el) => !el.closest("#abc-overlay") && !el.disabled && !el.readOnly && isVisible(el));
+    const passEl = inputs.find((el) => el.type === "password") ?? null;
+    const scope = passEl?.form ?? passEl?.closest("form, [role=form], dialog, [role=dialog], main") ?? document.body;
+    const inScope = (el) => !scope || scope.contains(el);
+    let userEl = null;
+    if (passEl) {
+      const before = inputs.slice(0, inputs.indexOf(passEl)).filter((el) => LOGIN_TYPES.has(el.type) && el.getAttribute("role") !== "searchbox");
+      userEl = before.filter(inScope).at(-1) ?? before.at(-1) ?? null;
+    } else {
+      userEl = inputs.find((el) => LOGIN_TYPES.has(el.type) && (
+        el.type === "email" ||
+        /username|email/i.test(el.getAttribute("autocomplete") || "") ||
+        LOGIN_HINT.test(`${el.name || ""} ${el.id || ""} ${el.placeholder || ""} ${nameOf(el, "textbox") || ""}`)
+      )) ?? null;
+    }
+    const anchor = passEl ?? userEl;
+    if (!anchor) return null;
+    const btnRoot = anchor.form ?? anchor.closest("form, [role=form], dialog, [role=dialog], main") ?? document.body;
+    const buttons = deepQueryAll("button, input[type=submit], input[type=button], [role=button]")
+      .filter((el) => !el.closest("#abc-overlay") && !el.disabled && isVisible(el) && (!btnRoot || btnRoot.contains(el)));
+    const btnEl = buttons.find((el) =>
+      (el.tagName === "INPUT" && el.type === "submit") ||
+      (el.tagName === "BUTTON" && el.type === "submit" && anchor.form && el.form === anchor.form) ||
+      SUBMIT_HINT.test(`${el.value || ""} ${nameOf(el, "button") || ""} ${el.innerText || ""}`),
+    ) ?? null;
+    return {
+      loginRef: userEl ? refFor(userEl) : null,
+      passwordRef: passEl ? refFor(passEl) : null,
+      submitRef: btnEl ? refFor(btnEl) : null,
+    };
+  }
+
   /** Un secret rempli par fillSecret est-il encore lisible dans la page (champ présent, non vide) ? */
   function hasLiveSecret() {
     for (let i = secretList.length - 1; i >= 0; i--) {
@@ -3407,7 +3447,7 @@
 
   const api = {
     readPage, locate, hitTest, pageText, find, scrollExtract, canPaint, query, tables, pageDigest, fetchJson, formInput,
-    hoverEvents, silentCheck, silentClick, silentFocus, fillSecret, hasLiveSecret, listImages, usableImage, markRef, refForKey, isFileInput, overlay, hideOverlay,
+    hoverEvents, silentCheck, silentClick, silentFocus, fillSecret, hasLiveSecret, detectLoginFields, listImages, usableImage, markRef, refForKey, isFileInput, overlay, hideOverlay,
     needsRender, imageData, blockingOverlay, dismissConsent, gestureStart, gestureEnd, linkHref, clickRef, spaLinkClick,
     refMarks, showRefMarks, hideRefMarks, startRecord, stopRecord,
   };

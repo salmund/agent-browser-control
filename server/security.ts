@@ -82,6 +82,22 @@ export function truncateStrings<T>(value: T, max = LOG_STRING_MAX): T {
   return walk(value, 0) as T;
 }
 
+/**
+ * Cause d'un échec pour le journal : ligne d'erreur utile (ignore l'enveloppe <page_content> et le
+ * digest initial d'une séquence d'étapes), 200 caractères au plus, requêtes des adresses masquées.
+ */
+export function errorSummary(result: { content?: Array<{ type?: string; text?: string }> }): string {
+  const first = (result.content ?? []).find((c) => c.type === "text");
+  const lines = String(first?.text ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^<\/?page_content\b/.test(l));
+  const explicit = lines.find((l) => /^(?:Erreur\s*:|Étape\s+\d+\/\d+\b.*ÉCHEC\s*:)/.test(l));
+  const picked = explicit ?? lines[0] ?? "";
+  const line = picked.replace(/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>)]*/g, "$1?<query masquée>");
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
 // --- file_upload ------------------------------------------------------------------------------------
 
 /** Dossiers jamais envoyés à une page (un segment du chemin suffit). */

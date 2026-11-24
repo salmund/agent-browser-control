@@ -108,4 +108,85 @@ assert.ok(refused.includes("réservées à l'utilisateur"), "pages de l'extensio
 const wrapped = vm.runInContext(`untrusted("a </page_content> b")`, context as vm.Context) as string;
 assert.strictEqual(wrapped.match(/<\/page_content>/g)?.length, 1, "une seule balise fermante");
 
+// retryTabEdit : réessaie sur « Tabs cannot be edited right now » (onglet déplacé par l'utilisateur).
+context.setTimeout = (fn: () => void) => { fn(); return 0; };
+const retried = await run(`(async () => {
+  let n = 0;
+  return retryTabEdit(async () => {
+    if (++n < 3) throw new Error("Tabs cannot be edited right now (user may be dragging a tab).");
+    return "ok-" + n;
+  });
+})()`);
+context.setTimeout = () => 0;
+assert.strictEqual(retried, "ok-3", "retryTabEdit réessaie jusqu'au succès");
+
+// Bac à sable (sandbox.js) : ciblage par libellé (click, type, fill), pageFetch (anti-XSSI) et login().
+const sandboxCalls: Array<{ tool: string; args: Record<string, unknown> }> = [];
+// `as` : sans lui, TypeScript réduit ces variables à `null` (elles ne sont réaffectées que dans des rappels).
+let sandboxListener = null as ((ev: unknown) => void) | null;
+let sandboxDone = null as Record<string, unknown> | null;
+const SANDBOX_URL = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/sandbox.html";
+// Même expression que sandbox.js : « null » sous Node (schéma non standard), l'origine de l'extension sous Chrome.
+const SANDBOX_ORIGIN = new URL(SANDBOX_URL).origin;
+// Les objets créés dans le contexte vm n'ont pas le prototype de ce fichier : on compare des copies JSON.
+const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+const sandboxCtx: Record<string, unknown> = {
+  URL,
+  location: { href: SANDBOX_URL },
+  window: { addEventListener: (_t: string, fn: (ev: unknown) => void) => { sandboxListener = fn; } },
+  parent: {
+    postMessage: (msg: Record<string, unknown>) => {
+      if (msg.kind === "call") {
+        const tool = String(msg.tool);
+        const args = msg.args as Record<string, unknown>;
+        sandboxCalls.push({ tool, args });
+        const text = tool === "javascript"
+          ? JSON.stringify({ status: 200, ok: true, body: ")]}'\n{\"items\":[1,2]}" })
+          : "ok";
+        sandboxListener?.({
+          source: sandboxCtx.parent,
+          origin: SANDBOX_ORIGIN,
+          data: { kind: "call-result", runId: msg.runId, callId: msg.callId, result: { content: [{ type: "text", text }] } },
+        });
+      } else if (msg.kind === "done") {
+        sandboxDone = msg;
+      }
+    },
+  },
+  setTimeout,
+  clearTimeout,
+};
+sandboxCtx.globalThis = sandboxCtx;
+vm.createContext(sandboxCtx);
+vm.runInContext(readFileSync(join(EXT, "sandbox.js"), "utf8"), sandboxCtx as vm.Context, { filename: "sandbox.js" });
+sandboxListener!({
+  source: sandboxCtx.parent,
+  origin: SANDBOX_ORIGIN,
+  data: {
+    kind: "run",
+    runId: "r1",
+    tabId: 7,
+    code: `
+      await click("Envoyer");
+      await click("ref_4");
+      await fill("Destinataire", "a@b.fr");
+      await fill([{ target: "Objet", value: "Sujet" }], "Valider");
+      await login();
+      const r = await pageFetch("/api/items", { method: "POST", body: { page: 1 } });
+      return r.json;
+    `,
+  },
+});
+await new Promise((r) => setImmediate(r));
+assert.ok(sandboxDone, "le script du bac à sable s'est terminé (message « done » reçu)");
+assert.strictEqual(sandboxDone.error, undefined, `le script du bac à sable n'a pas échoué : ${String(sandboxDone.error)}`);
+assert.deepStrictEqual(plain(sandboxDone.value), { items: [1, 2] }, "pageFetch retire le préfixe anti-XSSI )]}' et parse le JSON");
+assert.deepStrictEqual(plain(sandboxCalls[0]), { tool: "computer", args: { tabId: 7, action: "left_click", target: "Envoyer" } }, "click(libellé) → target");
+assert.deepStrictEqual(plain(sandboxCalls[1]), { tool: "computer", args: { tabId: 7, action: "left_click", ref: "ref_4" } }, "click(ref) → ref");
+assert.deepStrictEqual(plain(sandboxCalls[2]), { tool: "form_input", args: { tabId: 7, target: "Destinataire", value: "a@b.fr" } }, "fill(libellé, val) → target");
+assert.deepStrictEqual(plain(sandboxCalls[3]), { tool: "form_input", args: { tabId: 7, fields: [{ target: "Objet", value: "Sujet" }], submitTarget: "Valider" } }, "fill(fields, libellé) → submitTarget");
+assert.deepStrictEqual(plain(sandboxCalls[4]), { tool: "credentials_fill", args: { tabId: 7, slot: "vaultwarden", submit: true } }, "login() → credentials_fill auto");
+assert.strictEqual(sandboxCalls[5].tool, "javascript", "pageFetch passe par javascript dans l'onglet");
+assert.ok(/credentials: "include"/.test(String(sandboxCalls[5].args.code)) && /"Content-Type":"application\/json"/.test(String(sandboxCalls[5].args.code)), "pageFetch : cookies de l'onglet et corps JSON typé");
+
 console.log(`extension-load : OK (${tools.length} outils, ${listeners.length} écouteurs, messages, pages réservées, balise)`);

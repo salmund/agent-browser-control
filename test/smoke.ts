@@ -129,6 +129,23 @@ try {
   const latePath = join(t.outputDir, "tardif_rapport.txt");
   assert.ok(existsSync(latePath) && readFileSync(latePath, "utf8") === "contenu tardif", "fichier tardif enregistré, nom assaini");
 
+  // Outil appelé par un script (save_image, pdf, gif_creator) : l'extension confie sa pièce jointe au démon.
+  ext.ws.send(
+    JSON.stringify({
+      type: "daemon-rpc",
+      reqId: 9001,
+      op: "script-result",
+      params: { tool: "save_image", result: { content: [{ type: "text", text: "Image enregistrée : {path}" }], _file: { name: "image-script.png", base64: Buffer.from("png du script").toString("base64") } } },
+    }),
+  );
+  await until(() => ext.messages.some((m) => m.type === "daemon-rpc" && m.reqId === 9001), 3000, "réponse script-result");
+  const scriptReply = ext.messages.find((m) => m.type === "daemon-rpc" && m.reqId === 9001) as { ok: boolean; result: { content: Array<{ text: string }>; _file?: unknown } };
+  const scriptPath = join(t.outputDir, "image-script.png");
+  assert.ok(scriptReply.ok, "script-result accepté");
+  assert.strictEqual(scriptReply.result.content[0].text, `Image enregistrée : ${scriptPath}`, "{path} remplacé par le chemin réel");
+  assert.strictEqual(scriptReply.result._file, undefined, "pièce jointe retirée de la réponse au script");
+  assert.ok(existsSync(scriptPath) && readFileSync(scriptPath, "utf8") === "png du script", "fichier du script écrit");
+
   // Déconnexion pendant un appel : rejet immédiat, message explicite.
   blocked = [];
   const cut = client.callTool({ name: "wait_for", arguments: { tabId: 1, text: "coupure" } });
@@ -156,7 +173,7 @@ try {
   await client.close();
   stopped = await stopDaemon(t);
   assert.ok(stopped, "démon arrêté par /shutdown");
-  console.log("smoke : OK (accès, épinglage, hello, remplacement, déconnexion, expiration + cancel, fichier tardif, file_upload, /events, /shutdown)");
+  console.log("smoke : OK (accès, épinglage, hello, remplacement, déconnexion, expiration + cancel, fichier tardif, fichier d'un script, file_upload, /events, /shutdown)");
 } finally {
   if (!stopped) await stopDaemon(t).catch(() => false);
   await client.close().catch(() => {});

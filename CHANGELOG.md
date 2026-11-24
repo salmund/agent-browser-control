@@ -4,6 +4,22 @@ Ce qui change à chaque version. La rubrique « Intégrations » dit ce qui est 
 branchés sur ABC, consignes des agents, scripts d'un appareil) : `npm run update` la rappelle dans la notification de chaque
 appareil qui franchit la version.
 
+## 0.11.1
+
+- Scripts (`browser_script`, fonctions d'ABC) : un outil appelé depuis un script confie enfin ses pièces jointes
+  au démon. Avant, `saveImage()`, `call("pdf")`, `call("gif_creator")` annonçaient un fichier jamais écrit (texte
+  resté à `{path}`), et l'OCR de `read_screen_text`, `download_media` et le HAR de `devtools` restaient sans suite.
+- Scripts : `pageFetch(url, …)` (requête avec les cookies de l'onglet), `login(slot)` (connexion par le coffre,
+  champs détectés), `click`, `type` et `fill` acceptent un libellé à la place d'une ref ; bac à sable relancé une
+  fois s'il a expiré en arrière-plan.
+- `credentials_fill` sans `fills` : avec `slot`, détecte seul identifiant, mot de passe et bouton de connexion.
+- `get_page_text` signale une relecture identique en boucle (conseille `wait_for`).
+- Onglets d'agent : réessai quand Chrome refuse d'éditer la barre d'onglets (onglet tenu par l'utilisateur), et
+  une fenêtre réduite le reste à l'ouverture d'un onglet de fond.
+- Fonctions : un échec passager (onglet déplacé, bac à sable, déconnexion, arrêt manuel) ne compte plus comme une
+  panne de la fonction. Journal : la cause d'un échec de séquence est la ligne d'erreur utile.
+- Panneau : bouton « Vider » pour les agents sans onglet ; les agents de test e2e disparaissent après 3 min.
+
 ## 0.11.0
 
 - Sessions ouvertes pendant une mise à jour : le shim stdio sert la liste d'outils du démon en service (`/skills`

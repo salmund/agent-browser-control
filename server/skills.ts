@@ -150,6 +150,15 @@ export function loadStats(configDir: string): Record<string, SkillStats> {
   }
 }
 
+/**
+ * Échec transitoire du navigateur ou du harnais (onglet déplacé par l'utilisateur, bac à sable,
+ * déconnexion, arrêt manuel) : la fonction elle-même n'est pas en cause, sa série d'échecs (streak)
+ * ne doit pas la signaler « à réparer ».
+ */
+export function isTransientSkillError(error?: string): boolean {
+  return /Tabs cannot be edited right now|Bac à sable indisponible|Extension déconnectée|n'est pas connectée|Script arrêté/i.test(String(error ?? ""));
+}
+
 export function recordRun(configDir: string, name: string, outcome: { ok: boolean; ms: number; error?: string }): SkillStats {
   const all = loadStats(configDir);
   const s: SkillStats = all[name] ?? { runs: 0, ok: 0, fail: 0, streak: 0, totalMs: 0 };
@@ -163,7 +172,7 @@ export function recordRun(configDir: string, name: string, outcome: { ok: boolea
     s.lastOk = now;
   } else {
     s.fail++;
-    s.streak++;
+    if (!isTransientSkillError(outcome.error)) s.streak++;
     s.lastError = String(outcome.error ?? "").slice(0, 300);
   }
   all[name] = s;

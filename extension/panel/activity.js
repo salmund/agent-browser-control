@@ -6,6 +6,8 @@ import { describe, duration, ago, hostOf } from "./labels.js";
 const LABEL_SEP = " · ";
 const PRIVATE_SUFFIX = " (privé)";
 const RECENT_MS = 60 * 60_000; // un agent sans onglet reste affiché une heure après sa dernière action
+const TEST_AGENT = /^e2e-/; // agents des tests de bout en bout : ils ne méritent pas une heure d'affichage
+const TEST_RECENT_MS = 3 * 60_000;
 
 const state = {
   activity: [],
@@ -24,6 +26,7 @@ const state = {
   messages: [], // messages de l'utilisateur aux agents (remis avec leur prochaine réponse d'outil)
   composing: null, // agent à qui l'utilisateur écrit
   drafts: new Map(), // brouillon par agent : survit aux rafraîchissements de la liste
+  dismissed: {}, // agent -> instant du « Vider » : ses actions plus anciennes n'ouvrent plus de ligne (storage.local)
 };
 
 const withoutPrivate = (title = "") => (title.endsWith(PRIVATE_SUFFIX) ? title.slice(0, -PRIVATE_SUFFIX.length) : title);
@@ -56,7 +59,8 @@ async function computeLanes() {
   }));
   const now = Date.now();
   for (const entry of state.activity) {
-    if (now - entry.t > RECENT_MS && !lanes.has(entry.agent)) continue;
+    if (now - entry.t > (TEST_AGENT.test(entry.agent) ? TEST_RECENT_MS : RECENT_MS) && !lanes.has(entry.agent)) continue;
+    if (entry.t <= (state.dismissed[entry.agent] ?? 0) && !lanes.has(entry.agent)) continue;
     const lane = laneFor(entry.agent);
     lane.color ??= entry.color;
     lane.last ??= entry; // activité : la plus récente d'abord
@@ -305,7 +309,11 @@ function renderLanes() {
     });
     toggle.setAttribute("aria-expanded", String(state.idleOpen));
     toggle.append(icon("chevron"), el("span", null, `${idle.length} agent${idle.length > 1 ? "s" : ""} sans onglet ouvert`));
-    group.append(toggle);
+    const sweep = button("Vider", "plain-button idle-sweep", () => dismissIdle(idle));
+    sweep.title = "Retirer ces agents de la liste (leurs actions restent dans le journal)";
+    const header = el("div", "idle-head");
+    header.append(toggle, sweep);
+    group.append(header);
     if (state.idleOpen) {
       const list = el("ul", "lanes");
       list.append(...idle.map((lane) => idleRow(lane, now)));
@@ -322,6 +330,15 @@ function renderLanes() {
       ta.setSelectionRange(caret[1], caret[2]);
     }
   }
+}
+
+/** Retire de la liste les agents sans onglet ; le journal garde leurs actions. */
+function dismissIdle(idle) {
+  const now = Date.now();
+  for (const lane of idle) state.dismissed[lane.actor] = now;
+  chrome.storage.local.set({ dismissedAgents: state.dismissed }).catch(() => {});
+  toast(`${idle.length} agent${idle.length > 1 ? "s" : ""} retiré${idle.length > 1 ? "s" : ""} de la liste`);
+  refreshLanes();
 }
 
 let lanesTimer = null;
@@ -671,8 +688,9 @@ export function applySession(values) {
   return { requests: state.asks.length + state.approvals.length + state.unlocks.length };
 }
 
-chrome.storage.local.get("knownAgents").then(({ knownAgents = [] }) => {
+chrome.storage.local.get(["knownAgents", "dismissedAgents"]).then(({ knownAgents = [], dismissedAgents = {} }) => {
   state.knownAgents = knownAgents;
+  state.dismissed = dismissedAgents;
   refreshLanes();
 });
 chrome.storage.local.onChanged.addListener((changes) => {

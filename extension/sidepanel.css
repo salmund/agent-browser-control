@@ -337,9 +337,11 @@ main { padding: 12px var(--pad) 40px; }
 /* Agents qui ont fini (plus d'onglet) : regroupés sous une seule ligne repliable. */
 .lanes-idle { border-top: 1px solid var(--line); }
 .lanes-idle:last-child { border-bottom: 1px solid var(--line); }
+.idle-head { display: flex; align-items: center; gap: 6px; }
+.idle-sweep { flex: none; font-size: 12px; padding: 3px 8px; }
 .idle-toggle {
   display: flex; align-items: center; gap: 6px;
-  width: 100%; padding: 8px 4px; border: 0; background: none;
+  flex: 1; min-width: 0; padding: 8px 4px; border: 0; background: none;
   color: var(--text-2); font-size: 12.5px; text-align: left;
 }
 .idle-toggle:hover { color: var(--text); }

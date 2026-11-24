@@ -19,6 +19,7 @@ const E2E = [
   "e2e-readpage",
   "e2e-agent-control",
   "e2e-sandbox",
+  "e2e-sdk-sandbox",
   "e2e-reader-wiki",
   "e2e-dropdowns",
   "e2e-compound",

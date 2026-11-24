@@ -105,6 +105,7 @@ import { createRelay } from "./relay.ts";
 import {
   LOG_STRING_MAX,
   checkUploadPaths,
+  errorSummary,
   hostAllowed,
   isExtensionOrigin,
   redactArgs,
@@ -123,7 +124,7 @@ import { TOOLS, skillToolDescription } from "./tools.ts";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.11.0";
+const VERSION = "0.11.1";
 const EXTENSION_WAIT_MS = 10_000;
 const LOG_FILE = join(CONFIG_DIR, "actions.log");
 /** Fichiers joints par l'extension (GIF, captures…). ABC_OUTPUT_DIR le remplace (tests). */
@@ -400,13 +401,6 @@ async function runCall(input: CallRequest): Promise<CallResult> {
     ...(phases && typeof phases === "object" && !Array.isArray(phases) ? { phases } : {}),
   });
   return result;
-}
-
-/** Cause d'un échec pour le journal : première ligne du message, 200 caractères, requêtes des adresses masquées. */
-function errorSummary(result: CallResult): string {
-  const first = (result.content ?? []).find((c) => c.type === "text") as { text?: string } | undefined;
-  const line = String(first?.text ?? "").split("\n")[0].replace(/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>)]*/g, "$1?<query masquée>");
-  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
 async function afterForward(call: CallRequest, raw: CallResult): Promise<CallResult> {
@@ -1594,7 +1588,6 @@ function bwSyncNow(reason: string): Promise<boolean> {
   bwSyncing ??= (async () => {
     try {
       if (!(await bwServe.sync())) await (await bwClient()).sync(bwSessionKey!);
-      bwLastSync = Date.now();
       log({ event: "bw-sync", ok: true, reason });
       return true;
     } catch (err) {
@@ -1602,6 +1595,7 @@ function bwSyncNow(reason: string): Promise<boolean> {
       log({ event: "bw-sync", ok: false, reason, error: errText(err).slice(0, 200) });
       return false;
     } finally {
+      bwLastSync = Date.now();
       bwSyncing = null;
     }
   })();
@@ -1678,6 +1672,20 @@ async function handleDaemonRpc(ws: WebSocket, msg: { reqId?: unknown; op?: unkno
   if (op === "skill-source") {
     try {
       return reply(true, skillEngine.source(params.name, params.args));
+    } catch (err) {
+      return reply(false, undefined, errText(err));
+    }
+  }
+  // Outil appelé par un script (browser_script) : sa réponse va au script sans passer par le démon. Ses pièces
+  // jointes (_file de save_image, pdf, gif_creator ; _ocr ; _media ; _har ; _siteApi) reçoivent ici le même
+  // traitement qu'un appel direct, sinon le fichier promis n'est jamais écrit.
+  if (op === "script-result") {
+    const result = asCallResult(params.result);
+    if (!result) return reply(false, undefined, "Réponse d'outil invalide.");
+    try {
+      const done = await processResult(result).then(runAttachedHar).then(runAttachedSiteApi);
+      log({ event: "script-result", tool: typeof params.tool === "string" ? params.tool : undefined, error: done.isError === true });
+      return reply(true, done);
     } catch (err) {
       return reply(false, undefined, errText(err));
     }

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseCallRequest, type CallRequest, type CallResult } from "../server/common.ts";
-import { checkSkill, formatCatalog, privateData, repairEntities, loadSkills, loadStats, normalizeArgs, parseSkillFile, signature, type Skill } from "../server/skills.ts";
+import { checkSkill, formatCatalog, isTransientSkillError, privateData, recordRun, repairEntities, loadSkills, loadStats, normalizeArgs, parseSkillFile, signature, type Skill } from "../server/skills.ts";
 import { createSkillEngine } from "../server/verbs.ts";
 import { privateIp, slug } from "../server/web-media.ts";
 
@@ -175,6 +175,13 @@ try {
     assert.ok(r.isError && /show/.test(text(r)) && /site a peut-être changé/.test(text(r)));
   }
   assert.ok(/2 échecs de suite, à réparer/.test(engine.catalog()));
+  assert.ok(isTransientSkillError("Error: tabs_create : Tabs cannot be edited right now (user may be dragging a tab)."));
+  assert.ok(isTransientSkillError("Bac à sable indisponible : script non lancé."));
+  assert.ok(!isTransientSkillError("Error: sélecteur introuvable"));
+  recordRun(dir, "exemple.transitoire", { ok: false, ms: 50, error: "Error: tabs_create : Tabs cannot be edited right now (user may be dragging a tab)." });
+  recordRun(dir, "exemple.transitoire", { ok: false, ms: 40, error: "Bac à sable indisponible : script non lancé." });
+  assert.strictEqual(loadStats(dir)["exemple.transitoire"].fail, 2);
+  assert.strictEqual(loadStats(dir)["exemple.transitoire"].streak, 0, "erreur transitoire du navigateur : la fonction n'est pas marquée à réparer");
 
   // Nouvelle version : l'ancienne est archivée, l'auteur et la version suivent.
   const v2 = await engine.tool("deepcode", { action: "save", ...good, code: "return { titre: args.q };" });

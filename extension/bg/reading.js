@@ -295,14 +295,35 @@ async function formInput(agent, args) {
   return baseRes;
 }
 
+/** Dernière lecture de get_page_text par onglet : détecte les relectures identiques en boucle. */
+const lastPageTextRead = new Map();
+
 async function getPageText(agent, { tabId, offset }) {
   await assertOwned(agent, tabId);
   const from = Number(offset);
   const textP = inPage(tabId, "pageText", Number.isFinite(from) && from > 0 ? { offset: from } : null);
   const noticeP = overlayNotice(tabId); // indépendant du texte : en parallèle (ne rejette jamais).
   const hintP = apiHint(tabId, "get_page_text"); // idem : ne rejette jamais.
-  const { title, url, text: body } = await textP;
-  const head = `${await noticeP}${await hintP}Page : ${pageLabel(title)}\nURL : ${url}\n\n${untrusted(body)}`;
+  let { title, url, text: body } = await textP;
+  let sameNote = "";
+  if (!(Number.isFinite(from) && from > 0)) {
+    const prev = lastPageTextRead.get(tabId);
+    const same = (b, u) => prev && Date.now() - prev.t < 15_000 && prev.url === u && prev.len === b.length && prev.head === b.slice(0, 120) && prev.tail === b.slice(-120);
+    if (same(body, url)) {
+      await sleep(600);
+      const retry = await inPage(tabId, "pageText", null).catch(() => null);
+      if (retry) ({ title, url, text: body } = retry);
+    }
+    if (same(body, url)) {
+      const count = prev.count + 1;
+      lastPageTextRead.set(tabId, { ...prev, t: Date.now(), count });
+      sameNote = `[Texte inchangé depuis la lecture précédente (${count} lectures identiques de suite) : préférer wait_for (text, textGone, domSettled ou settle) plutôt que de relire en boucle.]\n\n`;
+    } else {
+      if (lastPageTextRead.size >= 50) lastPageTextRead.delete(lastPageTextRead.keys().next().value);
+      lastPageTextRead.set(tabId, { url, len: body.length, head: body.slice(0, 120), tail: body.slice(-120), t: Date.now(), count: 1 });
+    }
+  }
+  const head = `${await noticeP}${await hintP}${sameNote}Page : ${pageLabel(title)}\nURL : ${url}\n\n${untrusted(body)}`;
   if (!(await hasBigCanvas(tabId))) return ok(text(head));
   // Toile de fond décorative (ex. Discord) sous un vrai contenu HTML : pas d’export ni d’OCR.
   // Quand le canvas porte le contenu (Docs, Figma, jeux), il n'est pas fixe : OCR conservé.

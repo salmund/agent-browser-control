@@ -4,3 +4,5 @@ test/out/
 # Scripts et fichiers personnels, jamais publiés
 local/
 *.log
+# Généré par Chromium quand il charge l'extension non empaquetée (règles réseau indexées)
+extension/_metadata/

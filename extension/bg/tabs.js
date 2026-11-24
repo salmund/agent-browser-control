@@ -290,6 +290,21 @@ function withGroupLock(fn) {
   return run;
 }
 
+/**
+ * Chrome refuse d'éditer la barre d'onglets pendant que l'utilisateur clique ou déplace un onglet
+ * (« Tabs cannot be edited right now (user may be dragging a tab) »). On attend un court instant et on réessaie.
+ */
+async function retryTabEdit(fn, attempts = 5, delayMs = 150) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i + 1 >= attempts || !/cannot be edited right now/i.test(String(err?.message ?? err))) throw err;
+      await sleep(delayMs);
+    }
+  }
+}
+
 async function createGroupedTab(agent, incognito, tag) {
   const foreground = await foregroundTabs();
   const groupId = await getGroupId(agent, incognito, tag);
@@ -317,18 +332,34 @@ async function createGroupedTab(agent, incognito, tag) {
     const existing = (await chrome.windows.getAll({ windowTypes: ["normal"] })).find((w) => !w.incognito);
     if (existing) windowId = existing.id;
   }
-  tab ??= await chrome.tabs.create({ url: "about:blank", windowId, active: foreground });
+  // chrome.tabs.create montre toujours la fenêtre visée, même pour un onglet de fond : une fenêtre réduite
+  // se restaure, une fenêtre derrière d'autres applications réclame le premier plan (icône qui clignote).
+  const before = tab || windowId === undefined || foreground ? null : await chrome.windows.get(windowId).catch(() => null);
+  tab ??= await retryTabEdit(() => chrome.tabs.create({ url: "about:blank", windowId, active: foreground }));
   // Chrome ne décharge pas un onglet d'agent pour libérer de la mémoire : l'agent y perdrait sa page.
   await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
   if (groupId === null) {
     const title = groupTitle(agent, incognito, tag);
-    const newGroup = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
-    await chrome.tabGroups.update(newGroup, { title, color: await newGroupColor(agent, incognito, tag) });
+    const newGroup = await retryTabEdit(() => chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } }));
+    const color = await newGroupColor(agent, incognito, tag);
+    await retryTabEdit(() => chrome.tabGroups.update(newGroup, { title, color }));
     await setGroupId(title, newGroup);
   } else {
-    await chrome.tabs.group({ groupId, tabIds: [tab.id] });
+    await retryTabEdit(() => chrome.tabs.group({ groupId, tabIds: [tab.id] }));
   }
+  if (before) await leaveWindowAsItWas(before);
   return tab;
+}
+
+/** Rend à la fenêtre l'état où l'utilisateur l'avait laissée avant l'ouverture d'un onglet d'agent. */
+async function leaveWindowAsItWas(before) {
+  const now = await chrome.windows.get(before.id).catch(() => null);
+  if (!now) return;
+  if (before.state === "minimized" && now.state !== "minimized") {
+    await chrome.windows.update(before.id, { state: "minimized" }).catch(() => {});
+  } else if (!before.focused) {
+    await chrome.windows.update(before.id, { drawAttention: false }).catch(() => {});
+  }
 }
 
 async function tabsCreate(agent, { url, incognito = false, label, snapshot = false, read, wait }) {
@@ -361,7 +392,7 @@ async function tabsCreate(agent, { url, incognito = false, label, snapshot = fal
 async function tabsClose(agent, { tabId }) {
   await assertOwned(agent, tabId, { allowCrashed: true });
   await giveBack(tabId);
-  await chrome.tabs.remove(tabId);
+  await retryTabEdit(() => chrome.tabs.remove(tabId));
   return ok(text(`Onglet ${tabId} fermé.`));
 }
 

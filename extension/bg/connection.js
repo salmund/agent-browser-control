@@ -109,7 +109,7 @@ chrome.storage.local.onChanged.addListener((changes) => {
   if ("bwKeepUnlocked" in changes) syncBwKeep();
 });
 
-function daemonRpc(op, params = {}) {
+function daemonRpc(op, params = {}, { timeoutMs = DAEMON_RPC_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       reject(new Error("Démon non connecté."));
@@ -119,10 +119,28 @@ function daemonRpc(op, params = {}) {
     const timer = setTimeout(() => {
       daemonRpcPending.delete(reqId);
       reject(new Error(`Le démon n'a pas répondu (${op}).`));
-    }, DAEMON_RPC_TIMEOUT_MS);
+    }, timeoutMs);
     daemonRpcPending.set(reqId, { resolve, reject, timer });
     ws.send(JSON.stringify({ type: "daemon-rpc", reqId, op, params }));
   });
+}
+
+/** Pièces jointes qu'un outil confie au démon : fichier à écrire, capture à lire, média, HAR, appel d'API de site. */
+const DAEMON_ATTACHMENTS = ["_file", "_ocr", "_media", "_har", "_siteApi"];
+
+/**
+ * Appel fait par un script (browser_script) : sa réponse revient au script sans passer par le démon. Les pièces
+ * jointes passent donc par lui ici, comme pour un appel direct (sinon save_image, pdf ou gif_creator annoncent
+ * un fichier jamais écrit, avec « {path} » dans le texte).
+ */
+async function withDaemonAttachments(tool, result) {
+  if (!result || typeof result !== "object" || !DAEMON_ATTACHMENTS.some((k) => result[k] !== undefined)) return result;
+  try {
+    // download_media attend jusqu'à 4 min la fin de yt-dlp avant de passer en arrière-plan (server/media.ts).
+    return await daemonRpc("script-result", { tool, result }, { timeoutMs: 250_000 });
+  } catch (err) {
+    return fail(`${tool} : résultat produit mais non traité par le démon (${err.message}).`);
+  }
 }
 
 function handleDaemonRpc(msg) {
@@ -278,7 +296,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         daemonRpc("skill-source", { name: msg.args?.name, args: msg.args?.args ?? {}, agent: run.agent })
           .then((src) => reply({ content: [text(JSON.stringify(src))] }), (err) => reply(fail(err.message)));
       }
-      else runTool(run.agent, msg.tool, msg.args ?? {}, { parentRun: msg.runId }).then(reply);
+      else runTool(run.agent, msg.tool, msg.args ?? {}, { parentRun: msg.runId }).then((r) => withDaemonAttachments(msg.tool, r)).then(reply);
       return true;
     }
     case "script-stuck":

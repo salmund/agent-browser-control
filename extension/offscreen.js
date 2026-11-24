@@ -147,11 +147,20 @@ async function startRun(msg, reply) {
     reply({ error: "Script déjà en cours avec cet identifiant.", logs: [], images: [], calls: null });
     return;
   }
-  const box = takeSandbox();
+  let box = takeSandbox();
   const run = { box, reply, stuckTimer: null, done: false, started: false };
   scriptRuns.set(msg.runId, run);
-  const ok = await box.ready;
+  let ok = await box.ready;
   if (run.done) return; // interrompu ou jeté pendant le chargement
+  if (!ok || !box.frame.contentWindow) {
+    // L'iframe préchargée (spare) a pu expirer en arrière-plan : un essai neuf avant d'échouer.
+    clearTimeout(box.timeout);
+    box.frame.remove();
+    box = createSandbox();
+    run.box = box;
+    ok = await box.ready;
+    if (run.done) return;
+  }
   const win = box.frame.contentWindow;
   if (!ok || !win) {
     finishRun(msg.runId, { error: "Bac à sable indisponible : script non lancé.", logs: [], images: [], calls: null });

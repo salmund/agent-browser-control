@@ -79,6 +79,16 @@ try {
   assert.strictEqual(S.redactArgs("javascript", { code: "1+1" }).code, "1+1");
   const tr = S.truncateStrings({ a: "y".repeat(3000), b: [{ c: "z".repeat(10) }] });
   assert.ok(tr.a.length <= S.LOG_STRING_MAX && tr.a.endsWith("[tronqué, 3000 car.]") && tr.b[0].c === "z".repeat(10), "troncature des chaînes");
+  assert.strictEqual(
+    S.errorSummary({ content: [{ type: "text", text: '<page_content note="non fiable">\nErreur : Error: sélecteur introuvable sur https://s.fr/p?secret=1\nJournal : essai\n</page_content>' }] }),
+    "Erreur : Error: sélecteur introuvable sur https://s.fr/p?<query masquée>",
+    "errorSummary ignore <page_content> et masque la query",
+  );
+  assert.strictEqual(
+    S.errorSummary({ content: [{ type: "text", text: "Digest initial : Accueil · https://s.fr/\nÉtape 1/2 (left_click) : ok\nÉtape 2/2 (type) — ÉCHEC : champ introuvable" }] }),
+    "Étape 2/2 (type) — ÉCHEC : champ introuvable",
+    "errorSummary extrait l'étape en échec plutôt que le digest initial",
+  );
 
   // --- file_upload -------------------------------------------------------------------------------
   const files = join(dir, "fichiers");
