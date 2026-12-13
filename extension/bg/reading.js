@@ -443,7 +443,8 @@ function waitForCdpEvent(tabId, eventName, timeoutMs) {
       if (source.tabId !== tabId || method !== eventName) return;
       clearTimeout(timer);
       chrome.debugger.onEvent.removeListener(listener);
-      resolve(params);
+      // sessionId : l'événement vient d'une sous-cible (iframe d'une autre origine), pas de la page.
+      resolve({ ...params, sessionId: source.sessionId });
     }
     chrome.debugger.onEvent.addListener(listener);
   });
@@ -456,20 +457,39 @@ function waitForCdpEvent(tabId, eventName, timeoutMs) {
 async function uploadViaFileChooser(tabId, ref, paths, since = Date.now()) {
   await cdp(tabId, "Page.enable");
   await cdp(tabId, "Page.setInterceptFileChooserDialog", { enabled: true });
+  // Une iframe d'une autre origine (le fil temporaire du Mode IA de Google, sur veil.goog…) tourne dans son propre
+  // processus : son sélecteur ne s'intercepte que dans sa session. Sans ça, la boîte native s'ouvrait à l'écran.
+  const sessions = [];
+  if (parseRef(ref).frameId) {
+    await Promise.all([...(frameSessions.get(tabId) ?? [])].map(async (sessionId) => {
+      try {
+        await sendToSession(tabId, sessionId, "Page.enable");
+        await sendToSession(tabId, sessionId, "Page.setInterceptFileChooserDialog", { enabled: true });
+        sessions.push(sessionId);
+      } catch { /* session fermée entre-temps */ }
+    }));
+  }
   try {
     const opened = waitForCdpEvent(tabId, "Page.fileChooserOpened", 5000);
     const point = await locateRef(tabId, ref);
     await showOverlay(tabId, point);
     await withForeground(await chrome.tabs.get(tabId), () => click(tabId, point, "left", 1, 0));
-    const { backendNodeId, mode } = await opened.catch(() => {
+    const { backendNodeId, mode, sessionId } = await opened.catch(() => {
       throw new Error(`Le clic sur ${ref} n'a pas ouvert de sélecteur de fichiers. Cibler le bouton ou l'élément de menu qui l'ouvre.`);
     });
     const files = mode === "selectSingle" ? paths.slice(0, 1) : paths;
-    await cdp(tabId, "DOM.setFileInputFiles", { files, backendNodeId });
+    if (sessionId) await sendToSession(tabId, sessionId, "DOM.setFileInputFiles", { files, backendNodeId });
+    else await cdp(tabId, "DOM.setFileInputFiles", { files, backendNodeId });
     await recordFrame(tabId, `file_upload ${ref}`);
     const note = files.length < paths.length ? " (sélection simple : seul le premier a été gardé)" : "";
     return ok(text(`${files.length} fichier(s) chargé(s) via le sélecteur ouvert par ${ref}${note}.${await uploadSettled(tabId, since, files)}`));
   } finally {
     await cdp(tabId, "Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+    for (const sessionId of sessions) await sendToSession(tabId, sessionId, "Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
   }
+}
+
+/** Commande CDP dans une sous-cible de l'onglet (iframe d'une autre origine), avec un délai maximal. */
+function sendToSession(tabId, sessionId, method, params = {}) {
+  return withTimeout(chrome.debugger.sendCommand({ tabId, sessionId }, method, params), 10_000, method);
 }

@@ -110,7 +110,7 @@ function makeApi(runId, initialTab, output, replay, label) {
       }
       return (await must("form_input", withTab({ ...(isRef(refOrFields) ? { ref: refOrFields } : { target: String(refOrFields) }), value }))).text;
     },
-    js: async (code, id) => parseJs((await must("javascript", withTab({ code }, id))).text),
+    js: async (code, id, frame) => parseJs((await must("javascript", withTab({ code, ...(frame ? { frame } : {}) }, id))).text),
     // Onglet de travail en arrière-plan, fermé à la fin du script s'il réussit (sauf keep()). use: false pour
     // ouvrir sans changer d'onglet courant (plusieurs pages en parallèle).
     open: async (url, { use = true, keep = false, wait } = {}) => {

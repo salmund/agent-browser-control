@@ -10,8 +10,13 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, params) => {
     const child = { tabId, sessionId: params.sessionId };
     chrome.debugger.sendCommand(child, "Network.enable").catch(() => {});
     if (params.targetInfo.type === "iframe") {
+      (frameSessions.get(tabId) ?? frameSessions.set(tabId, new Set()).get(tabId)).add(params.sessionId);
       chrome.debugger.sendCommand(child, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
     }
+    return;
+  }
+  if (method === "Target.detachedFromTarget") {
+    frameSessions.get(tabId)?.delete(params.sessionId);
     return;
   }
 

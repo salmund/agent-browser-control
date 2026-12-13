@@ -9,10 +9,14 @@ const attached = new Set();
 const attaching = new Map(); // tabId -> promesse d'attachement en cours (appels concurrents)
 const consoleLogs = new Map(); // tabId -> [{ t, level, text, source }]
 const networkLogs = new Map(); // tabId -> Map(requestId -> entry)
+// tabId -> Set(sessionId) : iframes d'une autre origine, chacune dans son processus avec sa propre session CDP
+// (Target.setAutoAttach, network.js). Leur sélecteur de fichiers ne s'intercepte que là (file_upload).
+const frameSessions = new Map();
 
 /** Oublie tout ce qui dépend de la session debugger d'un onglet (détachement, fermeture). */
 function forgetDebuggerState(tabId) {
   attached.delete(tabId);
+  frameSessions.delete(tabId);
   inflight.delete(tabId);
   for (const [requestId, e] of pendingExtraHeaders) if (e.tabId === tabId) pendingExtraHeaders.delete(requestId);
 }

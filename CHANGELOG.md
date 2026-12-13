@@ -4,6 +4,15 @@ Ce qui change à chaque version. La rubrique « Intégrations » dit ce qui est 
 branchés sur ABC, consignes des agents, scripts d'un appareil) : `npm run update` la rappelle dans la notification de chaque
 appareil qui franchit la version.
 
+## 0.11.2
+
+- `file_upload` dans une iframe d'une autre origine (processus à part : le fil temporaire du Mode IA de Google,
+  sur veil.goog) : le sélecteur de fichiers est intercepté aussi dans la session de l'iframe. Avant, le clic
+  ouvrait la boîte native à l'écran et l'outil répondait « n'a pas ouvert de sélecteur de fichiers ».
+- `javascript` : option `frame` (« f18 » ou une ref « f18:ref_… » de `read_page`) pour évaluer dans une telle
+  iframe, promesses attendues, valeur JSON ; dans les scripts, `js(code, tabId?, frame?)`. `read_page` coupe les
+  textes à 300 caractères : c'est le moyen de lire en entier une réponse affichée dans l'iframe.
+
 ## 0.11.1
 
 - Scripts (`browser_script`, fonctions d'ABC) : un outil appelé depuis un script confie enfin ses pièces jointes

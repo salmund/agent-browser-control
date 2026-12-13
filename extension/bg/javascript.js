@@ -5,9 +5,10 @@
 // javascript
 // ---------------------------------------------------------------------------
 
-async function javascript(agent, { tabId, code }) {
+async function javascript(agent, { tabId, code, frame }) {
   await assertOwned(agent, tabId);
   if (typeof code !== "string" || !code.trim()) throw new Error("'code' requis (expression JavaScript à évaluer).");
+  if (frame !== undefined && frame !== null && frame !== "" && frame !== 0) return javascriptInFrame(tabId, code, frame);
   // Un secret rempli par credentials_fill ne doit jamais revenir à l'agent : tant qu'un de ces champs est
   // dans la page avec sa valeur, pas de JavaScript arbitraire (qui pourrait le lire).
   if (await inPage(tabId, "hasLiveSecret").catch(() => false)) {
@@ -50,6 +51,63 @@ async function javascript(agent, { tabId, code }) {
   await recordFrame(tabId, "javascript");
   if (out.length > 50_000) {
     // Plus de mur à 50k : le complet part en fichier, l'agent reçoit l'aperçu + les comptes.
+    const preview = `Résultat volumineux (${out.length} caractères), aperçu (3000 premiers) :\n` +
+      `${out.slice(0, 3000)}\n…\nContenu complet dans le fichier : {path} (relire avec read_document)`;
+    return attachBigFile(out, "javascript", "txt", untrusted(preview));
+  }
+  return ok(text(untrusted(out)));
+}
+
+/**
+ * javascript dans une iframe d'une autre origine (frame : 18, « f18 » ou une ref « f18:ref_… » de read_page). Une
+ * telle iframe tourne dans son propre processus, avec sa session CDP (frameSessions, network.js) : on y évalue le
+ * code, retrouvée par l'adresse du document. Valeur JSON seulement (pas de refs) ; une iframe de même origine se
+ * lit depuis la page (iframe.contentDocument).
+ */
+async function javascriptInFrame(tabId, code, frame) {
+  const frameId = Number(/^f?(\d+)/.exec(String(frame))?.[1]);
+  if (!frameId) throw new Error(`frame ${JSON.stringify(frame)} illisible : un numéro, « f18 » ou une ref « f18:ref_… » de read_page.`);
+  if (await inPage(tabId, "hasLiveSecret", null, frameId).catch(() => false)) {
+    throw new Error("Un champ rempli par credentials_fill contient encore son secret dans ce cadre : javascript est refusé tant qu'il est là.");
+  }
+  const [probe] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: () => location.href })
+    .catch(() => { throw new Error(`Cadre f${frameId} introuvable (relire avec read_page : les numéros changent quand il se recharge).`); });
+  const url = probe?.result;
+  await ensureAttached(tabId);
+  let sessionId = null;
+  for (const s of frameSessions.get(tabId) ?? []) {
+    const r = await sendToSession(tabId, s, "Runtime.evaluate", { expression: "location.href", returnByValue: true }).catch(() => null);
+    if (r?.result?.value === url) { sessionId = s; break; }
+  }
+  if (!sessionId) {
+    return fail(`Le cadre f${frameId} (${url}) n'a pas de session propre : même origine que la page, le lire depuis la page (iframe.contentDocument).`);
+  }
+  const send = (method, params) => sendToSession(tabId, sessionId, method, params);
+  const run = (expression) => send("Runtime.evaluate", { expression, awaitPromise: true, userGesture: true, replMode: true });
+  let expression = code;
+  let res = await run(expression);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const desc = res.exceptionDetails?.exception?.description ?? res.exceptionDetails?.text ?? "";
+    const retry = desc ? AbcJsEval.jsRetry(expression, desc) : null;
+    if (!retry) break;
+    expression = retry;
+    res = await run(expression);
+  }
+  // En mode REPL, une promesse renvoyée par l'expression n'est pas attendue (comme dans la page).
+  if (!res.exceptionDetails && res.result?.subtype === "promise") {
+    res = await send("Runtime.awaitPromise", { promiseObjectId: res.result.objectId, returnByValue: true });
+  }
+  if (res.exceptionDetails) return fail(`Exception : ${res.exceptionDetails.exception?.description ?? res.exceptionDetails.text}`);
+  let r = res.result ?? {};
+  if (r.objectId && !("value" in r) && r.subtype !== "node" && r.type !== "function") {
+    // Objet distant : sa valeur JSON (non sérialisable : sa description).
+    const v = await send("Runtime.callFunctionOn", { objectId: r.objectId, functionDeclaration: "function () { return this; }", returnByValue: true }).catch(() => null);
+    send("Runtime.releaseObject", { objectId: r.objectId }).catch(() => {});
+    if (v?.result && "value" in v.result) r = v.result;
+  }
+  const out = r.type === "undefined" ? "undefined" : "value" in r ? (typeof r.value === "string" ? r.value : JSON.stringify(r.value, null, 2)) : (r.description ?? `[${r.type}]`);
+  await recordFrame(tabId, "javascript");
+  if (out.length > 50_000) {
     const preview = `Résultat volumineux (${out.length} caractères), aperçu (3000 premiers) :\n` +
       `${out.slice(0, 3000)}\n…\nContenu complet dans le fichier : {path} (relire avec read_document)`;
     return attachBigFile(out, "javascript", "txt", untrusted(preview));

@@ -484,7 +484,11 @@ export const TOOLS: Tool[] = [
       "Un Element ou une liste (20 au plus) devient des refs. Gros résultat : fichier + aperçu.",
     inputSchema: {
       type: "object",
-      properties: { tabId, code: { type: "string", description: "Expression ou corps de fonction." } },
+      properties: {
+        tabId,
+        code: { type: "string", description: "Expression ou corps de fonction." },
+        frame: { type: "string", description: "Iframe d'une autre origine où évaluer (« f18 » ou une ref « f18:ref_… » de read_page)." },
+      },
       required: ["tabId", "code"],
     },
   },
@@ -628,7 +632,7 @@ export const TOOLS: Tool[] = [
       "Programme JavaScript async qui enchaîne des actions sans aller-retour avec le modèle (boucles, vérifications en série). " +
       "Bac à sable sans réseau ; il n'agit que par ces fonctions (async sauf use, tab, log) :\n" +
       "nav(url | 'back' | 'forward' | 'reload') · text(tabId?) · read(filter='interactive') · find(requête) · click(ref | libellé | [x, y]) · " +
-      "type(texte, ref | libellé?) · key('Enter') · fill(ref | libellé, valeur) · login(slot='vaultwarden', {submit}?) · js(code, tabId?) : valeur JSON, 50 000 car. max, résumer dans la page " +
+      "type(texte, ref | libellé?) · key('Enter') · fill(ref | libellé, valeur) · login(slot='vaultwarden', {submit}?) · js(code, tabId?, frame?) : valeur JSON, 50 000 car. max, résumer dans la page " +
       "(String.raw`…` garde les \\d, \\s des regex) · shot() (5 max) · wait(s) · " +
       "waitFor({selector | text | textGone | urlContains | networkIdle, timeout}) · saveImage(ref?, nom?) · dialog(accept, promptText?) · " +
       "open(url, {use?, keep?, wait?}) : onglet de fond (wait: \"dom\" rend la main plus tôt, à toi de relire), fermé à la fin si le script réussit, renvoie son id · close(tabId?) · keep(tabId?) · " +
