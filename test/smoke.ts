@@ -13,6 +13,7 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { moduleInstalled, servedTools } from "../server/captcha.ts";
 import { TOOLS } from "../server/tools.ts";
 import { fakeExtension, sleep, stopDaemon, testEnv, until } from "./harness.ts";
 
@@ -38,10 +39,14 @@ let stopped = false;
 try {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ["server/mcp.ts"], env: t.env }));
   const { tools } = await client.listTools();
-  assert.strictEqual(tools.length, TOOLS.length, "tous les outils listés");
+  assert.strictEqual(tools.length, servedTools().length, "tous les outils listés");
+  // autoCaptcha est facultatif : sans lui, le démon démarre et seul captcha_solve manque.
+  assert.ok(!moduleInstalled("module-absent-abc"), "module absent reconnu comme tel");
+  assert.deepStrictEqual(TOOLS.filter((x) => !servedTools(false).includes(x)).map((x) => x.name), ["captcha_solve"], "sans autoCaptcha, un seul outil en moins");
+  assert.strictEqual(servedTools(true).length, TOOLS.length, "avec autoCaptcha, tous les outils");
   console.log(`outils : ${tools.length}`);
   const catalogue = (await (await fetch(`${t.base}/skills`, { headers: { "x-abc-token": t.token() } })).json()) as { tools?: { name: string }[] };
-  assert.deepStrictEqual(catalogue.tools?.map((x) => x.name), TOOLS.map((x) => x.name), "/skills : définitions du code en service, pour un shim plus ancien");
+  assert.deepStrictEqual(catalogue.tools?.map((x) => x.name), servedTools().map((x) => x.name), "/skills : définitions du code en service, pour un shim plus ancien");
 
   // Accès : page web (Origin), Host inattendu, jeton absent ou faux, corps invalide.
   assert.strictEqual((await fetch(`${t.base}/health`, { headers: { origin: "https://evil.example" } })).status, 403, "Origin web refusée");

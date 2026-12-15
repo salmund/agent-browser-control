@@ -8,7 +8,7 @@
 import assert from "node:assert";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { TOOLS } from "../server/tools.ts";
+import { servedTools } from "../server/captcha.ts";
 import { fakeExtension, sleep, startDaemon, stopDaemon, testEnv } from "./harness.ts";
 
 const t = await testEnv("mcp-http");
@@ -33,7 +33,7 @@ try {
   // Bearer : mêmes outils que le shim, appel relayé avec le nom d'agent de l'URL.
   const client = await connect({ authorization: `Bearer ${t.token()}` });
   const { tools } = await client.listTools();
-  assert.deepStrictEqual(tools.map((x) => x.name), TOOLS.map((x) => x.name), "mêmes outils, même ordre");
+  assert.deepStrictEqual(tools.map((x) => x.name), servedTools().map((x) => x.name), "mêmes outils, même ordre");
   assert.ok(client.getInstructions()?.includes("tabs_context"), "mêmes consignes");
   assert.ok(textOf(await client.callTool({ name: "tabs_context", arguments: {} })).startsWith("echo http-test/tabs_context"), "appel relayé");
   assert.ok(tools.find((x) => x.name === "skill")?.description?.includes("Fonctions ABC"), "catalogue dans la description de skill");
@@ -48,7 +48,7 @@ try {
   ext.ws.send(JSON.stringify({ type: "settings", settings: { scriptsEnabled: false }, extensionVersion: "0.0.0-test" }));
   await sleep(200);
   const filtered = (await client.listTools()).tools.map((x) => x.name);
-  assert.ok(!filtered.includes("browser_script") && filtered.length === TOOLS.length - 1, "browser_script filtré");
+  assert.ok(!filtered.includes("browser_script") && filtered.length === servedTools().length - 1, "browser_script filtré");
 
   // GET et DELETE : 405 (sans état), avec le jeton.
   for (const method of ["GET", "DELETE"]) {

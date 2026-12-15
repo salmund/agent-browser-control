@@ -1,11 +1,69 @@
-import {
-  FallbackVisionProvider,
-  MuseExecVisionProvider,
-  OpenAIVisionProvider,
-  solveCaptcha,
-} from "autocaptcha";
-import type { SolveEvent, SolverDriver, VisionProvider } from "autocaptcha";
+/**
+ * Outil captcha_solve, par le module facultatif autoCaptcha (dépôt privé, posé à côté de celui-ci). Sans lui, ABC
+ * marche entièrement : l'outil n'est pas servi, et ask_human passe la main à l'utilisateur. Le module n'est donc
+ * jamais importé en dur : le démon ne démarrerait pas sur un appareil qui ne l'a pas.
+ */
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { CallResult, ToolContent } from "./common.ts";
+import { TOOLS } from "./tools.ts";
+
+// --- Ce qu'ABC utilise d'autoCaptcha, décrit ici : les types se vérifient aussi sans le module -----------
+
+interface Point { x: number; y: number }
+interface Rect extends Point { w: number; h: number }
+interface Detection { kind: string; confidence: unknown; signals: string[] }
+interface VisionAnswer { action: string; drag?: unknown; points?: unknown }
+interface VisionProvider { readonly name: string; ask(task: never): Promise<VisionAnswer> }
+
+interface SolverDriver {
+  js(code: string): Promise<string>;
+  find(query: string): Promise<string>;
+  clickRef(ref: string): Promise<void>;
+  clickAt(x: number, y: number): Promise<void>;
+  drag(from: Point, to: Point): Promise<void>;
+  shotRegion(rect: Rect): Promise<string | null>;
+}
+
+type SolveEvent =
+  | { type: "detection"; detection: Detection }
+  | { type: "click"; n: number; token: boolean; challenge: string }
+  | { type: "round"; n: number; state: string }
+  | { type: "frame"; rect: Rect }
+  | { type: "capture"; kilobytes: number }
+  | { type: "vision"; answer: VisionAnswer }
+  | { type: "action"; text: string };
+
+interface AutoCaptcha {
+  OpenAIVisionProvider: new (opts: { model?: string }) => VisionProvider;
+  MuseExecVisionProvider: new (opts: { effort?: string }) => VisionProvider;
+  FallbackVisionProvider: new (providers: VisionProvider[]) => VisionProvider;
+  solveCaptcha(opts: { driver: SolverDriver; vision: VisionProvider; events?: (e: SolveEvent) => void }): Promise<{
+    outcome: "solved" | "failed";
+    widgets: number;
+    detection: Detection;
+    error?: string;
+  }>;
+}
+
+const MODULE: string = "autocaptcha";
+
+/** Le module est-il installé ici ? (lien npm vers un dossier absent compris : npm le crée sans rien dire) */
+export function moduleInstalled(name: string): boolean {
+  try {
+    return existsSync(fileURLToPath(import.meta.resolve(name)));
+  } catch {
+    return false;
+  }
+}
+
+let available: boolean | undefined;
+export const captchaAvailable = (): boolean => (available ??= moduleInstalled(MODULE));
+
+/** Outils servis sur cet appareil : tous ceux du code, sauf captcha_solve quand autoCaptcha n'y est pas. */
+export const servedTools = (withCaptcha = captchaAvailable()): Tool[] =>
+  withCaptcha ? TOOLS : TOOLS.filter((t) => t.name !== "captcha_solve");
 
 /** Appel d'un outil implémenté par l'extension, depuis le démon. */
 export type ExtensionCall = (tool: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -24,12 +82,12 @@ function imageOf(result: CallResult): ToolContent | null {
   return result.content.find((b) => b.type === "image") ?? null;
 }
 
-function buildVision(opts: CaptchaSolveOptions): VisionProvider {
-  const openai = (): VisionProvider => new OpenAIVisionProvider({ model: opts.model });
-  const muse = (): VisionProvider => new MuseExecVisionProvider({ effort: opts.effort });
+function buildVision(lib: AutoCaptcha, opts: CaptchaSolveOptions): VisionProvider {
+  const openai = (): VisionProvider => new lib.OpenAIVisionProvider({ model: opts.model });
+  const muse = (): VisionProvider => new lib.MuseExecVisionProvider({ effort: opts.effort });
   if (opts.provider === "muse") return muse();
   if (opts.provider === "openai") return openai();
-  return new FallbackVisionProvider([openai(), muse()]);
+  return new lib.FallbackVisionProvider([openai(), muse()]);
 }
 
 function formatEvent(e: SolveEvent): string {
@@ -62,6 +120,13 @@ export async function captchaSolve(
   call: ExtensionCall,
   opts: CaptchaSolveOptions = {},
 ): Promise<CallResult> {
+  if (!captchaAvailable()) {
+    return {
+      content: [{ type: "text", text: "captcha_solve n'est pas disponible sur cet appareil (module facultatif autoCaptcha absent). Passe la main à l'utilisateur avec ask_human." }],
+      isError: true,
+    };
+  }
+  const lib = (await import(MODULE)) as AutoCaptcha;
   const driver: SolverDriver = {
     js: async (code) => textsOf(await call("javascript", { tabId, code })).join("\n"),
     find: async (query) => textsOf(await call("find", { tabId, query })).join("\n"),
@@ -90,9 +155,9 @@ export async function captchaSolve(
     },
   };
   const lines: string[] = [];
-  const report = await solveCaptcha({
+  const report = await lib.solveCaptcha({
     driver,
-    vision: buildVision(opts),
+    vision: buildVision(lib, opts),
     events: (e) => {
       lines.push(formatEvent(e));
     },

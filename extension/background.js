@@ -11,6 +11,7 @@ const SW_SCRIPTS = [
   "bg/activity.js",
   "bg/blocklist.js",
   "bg/tabs.js",
+  "bg/sessions.js",
   "bg/navigation.js",
   "bg/cdp.js",
   "bg/cdp-fallback.js",

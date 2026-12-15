@@ -7,11 +7,11 @@
 
 const SCRIPT_DEFAULT_MS = 120_000;
 const SCRIPT_MAX_MS = 280_000; // sous le délai HTTP du shim MCP (300 s)
-const scriptRuns = new Map(); // runId -> { agent, actor, kill }
+const scriptRuns = new Map(); // runId -> { agent, actor, who, kill }
 const scriptTraces = new Map(); // runId -> trace des appels (reprise après échec, 5 dernières)
 let scriptCounter = 0;
 
-async function browserScript(agent, { code, tabId, timeoutMs, resume, args, label, skill, builtin }) {
+async function browserScript(agent, { code, tabId, timeoutMs, resume, args, label, skill, builtin }, who = NO_SESSION) {
   // Fonctions intégrées d'ABC (search, read_urls) : code livré avec ABC, pas écrit par un agent. Le démon retire
   // skill et builtin des appels directs d'un agent : seul lui peut les poser.
   if (!(builtin === true && skill) && !(await scriptsEnabled())) {
@@ -35,10 +35,10 @@ async function browserScript(agent, { code, tabId, timeoutMs, resume, args, labe
   // Id imprévisible : la trace de reprise en dérive, et un script ne peut pas deviner celui d'un autre.
   const runId = `script_${++scriptCounter}_${crypto.randomUUID().slice(0, 8)}`;
   const limit = Math.min(Math.max(timeoutMs ?? SCRIPT_DEFAULT_MS, 1000), SCRIPT_MAX_MS);
-  const actor = tabId !== undefined ? await actorOf(agent, "browser_script", { tabId }).catch(() => agent) : agent;
+  const actor = await actorOf(agent, "browser_script", { tabId }, undefined, who).catch(() => agent);
   let kill;
   const killed = new Promise((resolve) => (kill = (error) => resolve({ error, logs: [], images: [], calls: null })));
-  scriptRuns.set(runId, { agent, actor, kill });
+  scriptRuns.set(runId, { agent, actor, who, kill });
   const started = Date.now();
   let timer;
   try {

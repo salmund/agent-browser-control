@@ -56,9 +56,10 @@ const TARGET_TOOLS = new Set(["computer", "file_upload"]);
 /**
  * Exécute un outil pour un agent : contrôles (STOP, pause), ligne de journal, puis l'outil lui-même,
  * en course avec abort() (STOP, pause de l'agent, annulation par le démon). Ne rejette jamais.
- * `daemonId` : id de l'appel côté démon (annulation) ; `parentRun` : script qui fait l'appel.
+ * `daemonId` : id de l'appel côté démon (annulation) ; `parentRun` : script qui fait l'appel ; `who` : session qui
+ * appelle (voir sessions.js).
  */
-async function runTool(agent, tool, rawArgs, { daemonId, parentRun } = {}) {
+async function runTool(agent, tool, rawArgs, { daemonId, parentRun, who = NO_SESSION } = {}) {
   await Promise.all([pausedLoaded, activityLoaded]);
   if (paused) return fail(PAUSED_MESSAGE);
   const fn = TOOLS[tool];
@@ -67,7 +68,7 @@ async function runTool(agent, tool, rawArgs, { daemonId, parentRun } = {}) {
 
   const tab = typeof args.tabId === "number" ? await chrome.tabs.get(args.tabId).catch(() => null) : null;
   // Le journal attribue l'action au sous-agent (« agent · étiquette ») quand on peut le savoir, pas seulement à l'agent.
-  const actor = await actorOf(agent, tool, args, tab).catch(() => agent);
+  const actor = await actorOf(agent, tool, args, tab, who).catch(() => agent);
   const pausedKey = pausedKeyFor(actor);
   // Agent en pause : la consigne que l'utilisateur lui a laissée dans le panneau accompagne le refus.
   if (pausedKey) return parentRun ? fail(agentPausedMessage(pausedKey)) : withAgentMessages(fail(agentPausedMessage(pausedKey)), actor, tool);
@@ -103,12 +104,13 @@ async function runTool(agent, tool, rawArgs, { daemonId, parentRun } = {}) {
   runningCalls.set(key, call);
   // `target` (libellé) à la place d'une ref : résolu ici, après contrôle de propriété de l'onglet.
   const work = Promise.resolve().then(async () => {
+    await enterTab(agent, tab, who, { claim: tool !== "tabs_close" });
     let note = "";
     if (TARGET_TOOLS.has(tool) && typeof args.target === "string" && typeof args.tabId === "number" && !Array.isArray(args.steps)) {
       await assertOwned(agent, args.tabId);
       note = await resolveTarget(args.tabId, args);
     }
-    return withNotes(await fn(agent, args), [note, debuggerlessNote(args.tabId)]);
+    return withNotes(await fn(agent, args, who), [note, debuggerlessNote(args.tabId)]);
   });
   work.catch(() => {}).finally(() => {
     call.settled = true;
@@ -131,10 +133,13 @@ async function runTool(agent, tool, rawArgs, { daemonId, parentRun } = {}) {
   if (!result || !Array.isArray(result.content)) result = fail(`${tool} : l'outil n'a rien renvoyé.`);
 
   if (tool === "tabs_create") {
-    // Le groupe d'un nouveau sous-agent vient d'être créé : sa couleur est maintenant connue.
-    entry.color = await actorColor(actor).catch(() => entry.color);
+    // Le groupe d'un nouveau sous-agent ou d'une nouvelle session vient d'être créé : son nom et sa couleur sont connus.
     const id = Number(/tabId (\d+)/.exec(result.content[0]?.text ?? "")?.[1]);
-    if (id) entry.tabId = id;
+    if (id) {
+      entry.tabId = id;
+      entry.agent = await actorOf(agent, tool, { tabId: id }).catch(() => actor);
+    }
+    entry.color = await actorColor(entry.agent).catch(() => entry.color);
   }
   entry.status = result.isError ? "error" : "ok";
   if (result.isError) entry.error = result.content.find((c) => c.type === "text")?.text?.slice(0, 300);

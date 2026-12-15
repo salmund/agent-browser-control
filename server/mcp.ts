@@ -15,7 +15,7 @@ import { HOST, PORT, disabledToolNames, getToken, timeoutFor, type CallResult } 
 import { createAbcServer } from "./mcp-server.ts";
 import { noticeFor } from "./notify.ts";
 
-const SHIM_INFO = { name: "agent-browser-control", version: "0.11.2" };
+const SHIM_INFO = { name: "agent-browser-control", version: "0.12.0" };
 /** Attente maximale d'une réponse du démon (ask_human peut durer 615 s). */
 const SHIM_TIMEOUT_MAX_MS = 660_000;
 
@@ -118,7 +118,8 @@ async function ensureDaemon(): Promise<void> {
 
 /** Vérification du démon : au premier appel, puis seulement après une erreur de connexion. */
 let daemonChecked = false;
-// Identifie cette session auprès du démon : le catalogue et les rappels « une fois » valent par session.
+// Identifie cette session auprès du démon : le catalogue et les rappels « une fois » valent par session, et les
+// onglets de deux sessions d'un même agent restent séparés.
 const SESSION = randomUUID().slice(0, 12);
 
 async function call(tool: string, args: Record<string, unknown>): Promise<CallResult> {
@@ -224,6 +225,7 @@ setInterval(async () => {
 /**
  * Suit GET /events du démon et pousse à l'agent les événements qui le concernent (surveillance déclenchée,
  * navigateur déconnecté) en notifications MCP : plus besoin de sonder watch en boucle. Se reconnecte seul.
+ * Ce flux dit aussi au démon que la session est ouverte : il se coupe quand ce processus s'arrête.
  */
 function followDaemonEvents(): void {
   let delay = 2000;
@@ -233,7 +235,7 @@ function followDaemonEvents(): void {
     delay = Math.min(delay * 2, 30_000);
   };
   const connect = () => {
-    const req = request({ host: HOST, port: PORT, path: "/events", method: "GET", headers: { "x-abc-token": token } }, (res) => {
+    const req = request({ host: HOST, port: PORT, path: `/events?session=${SESSION}`, method: "GET", headers: { "x-abc-token": token } }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
         return retry();

@@ -86,7 +86,7 @@ const delivered = await run(`(async () => {
   const other = await withAgentMessages(ok(text("réponse")), "agent-x", "find");
   const first = await withAgentMessages(ok(text("réponse")), "agent-x · prix", "find");
   const again = await withAgentMessages(ok(text("réponse")), "agent-x · prix", "find");
-  // Écrit sur la ligne de l'agent principal : ses sous-agents (ou une autre session du même nom avec label) ne le lisent pas.
+  // Écrit sur la ligne de l'agent principal : ses sous-agents (ou une autre session du même nom) ne le lisent pas.
   await postAgentMessage("agent-x", "Pour l'agent principal.");
   const family = await withAgentMessages(ok(text("réponse")), "agent-x · autre", "read_page");
   const main = await withAgentMessages(ok(text("réponse")), "agent-x", "read_page");

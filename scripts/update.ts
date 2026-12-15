@@ -140,9 +140,9 @@ async function outilsMcp(): Promise<string[]> {
 }
 
 async function outilsAttendus(): Promise<string[]> {
-  const { TOOLS } = await import("../server/tools.ts");
+  const { servedTools } = await import("../server/captcha.ts");
   const coupes = new Set(disabledToolNames(((await sante()) as { settings?: { scriptsEnabled?: unknown } } | null)?.settings));
-  return TOOLS.map((t: { name: string }) => t.name).filter((n: string) => !coupes.has(n));
+  return servedTools().map((t) => t.name).filter((n) => !coupes.has(n));
 }
 
 function notifier(titre: string, message: string, priorite: number): void {

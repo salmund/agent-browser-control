@@ -194,9 +194,10 @@ export async function appliquerMigrations(ctx: ContexteMigration): Promise<strin
 
 // --- Dépendances locales (file:..) : absentes sur un autre appareil, la cause d'échec la plus sournoise ----
 
+/** Dépendances facultatives (optionalDependencies) non comptées : ABC marche sans elles, leur outil n'est pas servi. */
 export function dependancesLocalesManquantes(depot: string): string[] {
   const pkg = JSON.parse(readFileSync(join(depot, "package.json"), "utf8"));
-  const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.optionalDependencies };
+  const deps: Record<string, string> = { ...pkg.dependencies };
   return Object.entries(deps)
     .filter(([, spec]) => spec.startsWith("file:") && !existsSync(join(resolve(depot, spec.slice(5)), "package.json")))
     .map(([nom, spec]) => `${nom} (${spec} : ${resolve(depot, spec.slice(5))} introuvable)`);

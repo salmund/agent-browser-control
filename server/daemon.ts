@@ -17,6 +17,7 @@ import {
   HOST,
   PORT,
   cleanAgent,
+  cleanSession,
   disabledToolNames,
   getToken,
   normalizeSettings,
@@ -49,7 +50,7 @@ import {
   type LogCall,
   type SiteEntry,
 } from "./analysis.ts";
-import { captchaSolve } from "./captcha.ts";
+import { captchaSolve, servedTools } from "./captcha.ts";
 import { runOcr } from "./ocr.ts";
 import { mediaDownload, mediaInfo, mediaStatus, purgeOldJobs, validateMediaRequest } from "./media.ts";
 import { readDocument } from "./documents.ts";
@@ -120,11 +121,12 @@ import { createAbcServer } from "./mcp-server.ts";
 import { createPointer } from "./pointer.ts";
 import { repairEntities } from "./skills.ts";
 import { createSkillEngine } from "./verbs.ts";
-import { TOOLS, skillToolDescription } from "./tools.ts";
+import { createSessions } from "./sessions.ts";
+import { skillToolDescription } from "./tools.ts";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.11.2";
+const VERSION = "0.12.0";
 const EXTENSION_WAIT_MS = 10_000;
 const LOG_FILE = join(CONFIG_DIR, "actions.log");
 /** Fichiers joints par l'extension (GIF, captures…). ABC_OUTPUT_DIR le remplace (tests). */
@@ -179,6 +181,9 @@ let inflight = 0;
 /** Fin du dernier appel : /health en tire idleMs, pour qu'une mise à jour attende la fin d'une session, pas seulement d'un appel. */
 let lastCallEnd = Date.now();
 let shuttingDown = false;
+
+/** Sessions ouvertes (un shim par session) : l'extension sépare leurs onglets. */
+const sessions = createSessions();
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -280,7 +285,7 @@ async function forward(req: CallRequest): Promise<CallResult> {
     }, timeoutMs);
     pending.set(id, { resolve, timer, ws, tool: req.tool, agent: req.agent });
     try {
-      ws.send(JSON.stringify({ id, ...req }));
+      ws.send(JSON.stringify({ id, ...req, ...(req.session ? { liveSessions: sessions.others(req.session) } : {}) }));
     } catch (err) {
       clearTimeout(timer);
       pending.delete(id);
@@ -586,9 +591,9 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   // Catalogue des fonctions, pour la description de l'outil skill (shim stdio), et définitions des outils du code en
   // service : un shim démarré avant une mise à jour sert ainsi les nouveaux outils sans que l'agent relance sa session.
-  if (req.method === "GET" && path === "/skills") return sendJson(res, 200, { version: skillsVersion(), descriptions: toolDescriptions(), tools: TOOLS });
+  if (req.method === "GET" && path === "/skills") return sendJson(res, 200, { version: skillsVersion(), descriptions: toolDescriptions(), tools: servedTools() });
 
-  if (req.method === "GET" && path === "/events") return openEvents(res);
+  if (req.method === "GET" && path === "/events") return openEvents(res, cleanSession(url.searchParams.get("session")));
 
   if (req.method === "POST" && path === "/reload-extension") {
     if (!extension) return sendJson(res, 503, { error: "extension non connectée" });
@@ -617,6 +622,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     }
     const call = parseCallRequest(parsed);
     if (!call) return sendJson(res, 400, { error: "corps invalide : objet {agent, tool, args} attendu (tool : chaîne)" });
+    if (call.session) sessions.seen(call.session);
     return sendJson(res, 200, await runCall(call));
   }
 
@@ -641,6 +647,7 @@ async function handleMcpHttp(req: IncomingMessage, res: ServerResponse, url: URL
     listChanged: false,
     disabled: () => new Set(disabledToolNames(settings)),
     describe: () => toolDescriptions(),
+    definitions: () => servedTools(),
     call: (tool, args) => runCall({ agent, tool, args: args && typeof args === "object" && !Array.isArray(args) ? args : {} }),
   });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, maxRequestBodySize: MAX_BODY_BYTES });
@@ -652,11 +659,15 @@ async function handleMcpHttp(req: IncomingMessage, res: ServerResponse, url: URL
   await transport.handleRequest(req, res);
 }
 
-/** GET /events : une ligne JSON du journal (déjà masquée) par événement, en Server-Sent Events. */
-function openEvents(res: ServerResponse) {
+/**
+ * GET /events : une ligne JSON du journal (déjà masquée) par événement, en Server-Sent Events.
+ * `session` : le shim qui suit ce flux. Tant qu'il dure, sa session est ouverte et ses onglets lui restent.
+ */
+function openEvents(res: ServerResponse, session?: string) {
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", connection: "keep-alive" });
   res.write(`: Agent Browser Control ${VERSION}, flux d'événements\n\n`);
   eventClients.add(res);
+  const unfollow = session ? sessions.follow(session) : () => {};
   const ping = setInterval(() => {
     try {
       res.write(": ping\n\n");
@@ -665,6 +676,7 @@ function openEvents(res: ServerResponse) {
   ping.unref();
   res.on("close", () => {
     clearInterval(ping);
+    unfollow();
     eventClients.delete(res);
   });
 }
@@ -749,15 +761,15 @@ function localTool(call: CallRequest): Promise<CallResult> | null {
       .then((text) => ({ content: [{ type: "text", text: untrusted(text) }] }));
   }
   // Fonctions d'ABC : le démon valide, l'extension exécute le code dans le bac à sable de browser_script.
-  if (call.tool === "search") return skillEngine.search(call.agent, args);
-  if (call.tool === "read_urls") return skillEngine.readUrls(call.agent, args);
-  if (call.tool === "skill") return skillEngine.tool(call.agent, args);
+  if (call.tool === "search") return skillEngine.search(call.agent, args, call.session);
+  if (call.tool === "read_urls") return skillEngine.readUrls(call.agent, args, call.session);
+  if (call.tool === "skill") return skillEngine.tool(call.agent, args, call.session);
   if (call.tool === "captcha_solve") {
     // Outil local : autoCaptcha pilote les outils d'extension existants, aucun code extension.
     const tabId = Number(args.tabId);
     if (!Number.isInteger(tabId)) return Promise.resolve(errorResult("captcha_solve : tabId entier attendu."));
     const opt = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
-    return captchaSolve(tabId, (tool, a) => forward({ agent: call.agent, tool, args: a }), {
+    return captchaSolve(tabId, (tool, a) => forward({ agent: call.agent, session: call.session, tool, args: a }), {
       provider: opt(args.provider),
       model: opt(args.model),
       effort: opt(args.effort),

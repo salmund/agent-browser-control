@@ -128,8 +128,8 @@ export const TOOLS: Tool[] = [
   {
     name: "tabs_context",
     description:
-      "Liste les onglets de l'agent (id, titre, URL, inactivité) : à appeler en début de session ; groupe vide : tabs_create. " +
-      "Sans label, inclut ceux des sous-agents ; avec, seulement les siens.",
+      "Liste tes onglets (id, titre, URL, inactivité) : à appeler en début de session ; aucun : tabs_create. " +
+      "Sans label, inclut ceux de tes sous-agents ; avec, seulement les siens. Ceux d'une session terminée sont listés à part (à reprendre pour continuer son travail) ; ceux d'une autre session ouverte restent hors de portée.",
     inputSchema: { type: "object", properties: { label } },
   },
   {
@@ -158,7 +158,7 @@ export const TOOLS: Tool[] = [
     name: "tabs_cleanup",
     description:
       "Ferme les onglets inactifs de l'agent (ou du sous-agent). Par défaut jamais l'actif, un épinglé, un sonore ni une activité inconnue ; " +
-      "dryRun liste sans fermer. Âge des onglets : tabs_context.",
+      "jamais ceux d'une autre session ouverte. dryRun liste sans fermer. Âge des onglets : tabs_context.",
     inputSchema: {
       type: "object",
       properties: {
@@ -167,6 +167,7 @@ export const TOOLS: Tool[] = [
         keepActive: { type: "boolean", default: true },
         keepPinned: { type: "boolean", default: true },
         keepAudible: { type: "boolean", default: true },
+        endedSessions: { type: "boolean", description: "Aussi les onglets laissés par des sessions terminées." },
         dryRun: { type: "boolean", description: "Lister sans fermer." },
       },
     },

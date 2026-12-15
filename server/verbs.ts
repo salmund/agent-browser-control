@@ -72,10 +72,11 @@ export function createSkillEngine(deps: EngineDeps) {
   const skills = () => loadSkills(deps.builtinDir, deps.configDir);
 
   /** Exécute le code d'une fonction dans le bac à sable, avec ses arguments déjà validés. */
-  async function execute(agent: string, skill: Skill, args: Record<string, unknown>, opts: { tabId?: number; label?: string; timeoutMs?: number } = {}): Promise<ScriptOutcome> {
+  async function execute(agent: string, skill: Skill, args: Record<string, unknown>, opts: { tabId?: number; label?: string; timeoutMs?: number; session?: string } = {}): Promise<ScriptOutcome> {
     const started = Date.now();
     const result = await deps.forward({
       agent,
+      ...(opts.session ? { session: opts.session } : {}),
       tool: "browser_script",
       args: {
         code: skill.code,
@@ -142,11 +143,11 @@ export function createSkillEngine(deps: EngineDeps) {
 
   // --- skill run --------------------------------------------------------------------------------------
 
-  async function run(agent: string, a: Record<string, unknown>): Promise<CallResult> {
+  async function run(agent: string, a: Record<string, unknown>, session?: string): Promise<CallResult> {
     const found = resolve(a.name, a.args);
     if ("error" in found) return textResult(found.error, true);
     const { skill, args } = found;
-    const outcome = await execute(agent, skill, args, { tabId: typeof a.tabId === "number" ? a.tabId : undefined, label: str(a.label), timeoutMs: num(a.timeoutMs, SKILL_TIMEOUT_MS) });
+    const outcome = await execute(agent, skill, args, { tabId: typeof a.tabId === "number" ? a.tabId : undefined, label: str(a.label), timeoutMs: num(a.timeoutMs, SKILL_TIMEOUT_MS), session });
     record(skill, outcome);
     if (!outcome.ok) return failure(skill, outcome);
     const value = outcome.value === null ? "(aucune valeur renvoyée)" : JSON.stringify(outcome.value, null, 2);
@@ -157,7 +158,7 @@ export function createSkillEngine(deps: EngineDeps) {
 
   // --- search -----------------------------------------------------------------------------------------
 
-  async function search(agent: string, a: Record<string, unknown>): Promise<CallResult> {
+  async function search(agent: string, a: Record<string, unknown>, session?: string): Promise<CallResult> {
     const kind = str(a.kind) || "web";
     const name = SEARCH_KINDS[kind];
     if (!name) return textResult(`search : kind parmi ${Object.keys(SEARCH_KINDS).join(", ")}.`, true);
@@ -172,7 +173,7 @@ export function createSkillEngine(deps: EngineDeps) {
     for (const k of pick[kind]) if (a[k] !== undefined) raw[k] = a[k];
     const found = resolve(name, raw);
     if ("error" in found) return textResult(found.error.replace(/^web\.\w+ : /, "search : "), true);
-    const outcome = await execute(agent, found.skill, found.args, { label: str(a.label), timeoutMs: kind === "web" && num(a.read, 0) > 0 ? 150_000 : 90_000 });
+    const outcome = await execute(agent, found.skill, found.args, { label: str(a.label), timeoutMs: kind === "web" && num(a.read, 0) > 0 ? 150_000 : 90_000, session });
     record(found.skill, outcome);
     if (!outcome.ok) return failure(found.skill, outcome);
     const v = (outcome.value ?? {}) as Record<string, unknown>;
@@ -262,10 +263,10 @@ export function createSkillEngine(deps: EngineDeps) {
 
   // --- read_urls --------------------------------------------------------------------------------------
 
-  async function readUrls(agent: string, a: Record<string, unknown>): Promise<CallResult> {
+  async function readUrls(agent: string, a: Record<string, unknown>, session?: string): Promise<CallResult> {
     const found = resolve("web.read", { urls: a.urls, ...(a.maxChars !== undefined ? { maxChars: a.maxChars } : {}) });
     if ("error" in found) return textResult(found.error.replace(/^web\.read : /, "read_urls : "), true);
-    const outcome = await execute(agent, found.skill, found.args, { label: str(a.label), timeoutMs: 150_000 });
+    const outcome = await execute(agent, found.skill, found.args, { label: str(a.label), timeoutMs: 150_000, session });
     record(found.skill, outcome);
     if (!outcome.ok) return failure(found.skill, outcome);
     const pages = Array.isArray(outcome.value) ? (outcome.value as Record<string, unknown>[]) : [];
@@ -291,7 +292,7 @@ export function createSkillEngine(deps: EngineDeps) {
       : detail);
   }
 
-  async function save(agent: string, a: Record<string, unknown>): Promise<CallResult> {
+  async function save(agent: string, a: Record<string, unknown>, session?: string): Promise<CallResult> {
     const all = skills();
     const builtins = new Set([...all.values()].filter((s) => s.source === "builtin").map((s) => s.name));
     const checked = checkSkill(a, builtins);
@@ -306,7 +307,7 @@ export function createSkillEngine(deps: EngineDeps) {
       if (checked.meta.effects === "write") {
         return textResult("skill save : pas d'essai automatique pour une fonction qui agit (effects: \"write\") ; l'enregistrer sans test, après l'avoir vérifiée à la main.", true);
       }
-      const outcome = await execute(agent, candidate, testArgs.args, { tabId: typeof a.tabId === "number" ? a.tabId : undefined, label: str(a.label) });
+      const outcome = await execute(agent, candidate, testArgs.args, { tabId: typeof a.tabId === "number" ? a.tabId : undefined, label: str(a.label), session });
       if (!outcome.ok || emptyValue(outcome.value)) {
         const res = outcome.ok
           ? textResult(`${header(`Essai de ${checked.meta.name}`, outcome)}\nValeur vide : fonction NON enregistrée. Vérifier les sélecteurs et attentes, puis renvoyer.`, true)
@@ -337,16 +338,16 @@ export function createSkillEngine(deps: EngineDeps) {
     return textResult(`Fonction « ${skill.name} » retirée du catalogue (copie gardée dans ${deps.configDir}/skills/.anciennes).`);
   }
 
-  async function tool(agent: string, a: Record<string, unknown>): Promise<CallResult> {
+  async function tool(agent: string, a: Record<string, unknown>, session?: string): Promise<CallResult> {
     switch (str(a.action) || "list") {
       case "run":
-        return run(agent, a);
+        return run(agent, a, session);
       case "list":
         return list(a);
       case "show":
         return show(a);
       case "save":
-        return save(agent, a);
+        return save(agent, a, session);
       case "delete":
         return remove(agent, a);
       default:

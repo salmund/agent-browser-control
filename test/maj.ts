@@ -81,6 +81,8 @@ try {
   // --- Dépendances locales, journal des versions, intégrations, verrou -------------------------------------
   ecrire(join(depotM, "package.json"), JSON.stringify({ dependencies: { autocaptcha: "file:../absent", ws: "^8" } }));
   assert.match(dependancesLocalesManquantes(depotM).join(), /autocaptcha/);
+  ecrire(join(depotM, "package.json"), JSON.stringify({ optionalDependencies: { autocaptcha: "file:../absent" } }));
+  assert.deepStrictEqual(dependancesLocalesManquantes(depotM), [], "facultative et absente : la mise à jour passe");
   const journal = "# Journal\n\n## 0.10.0\n\n### Intégrations\n- Argos : ajouter x\n\n## 0.9.0\n\n### Intégrations\n- Muse : consignes\n\n## 0.8.0\n\n### Intégrations\n- ancien\n";
   assert.deepStrictEqual(notesDeVersion(journal, "0.8.0", "0.10.0"), { versions: ["0.10.0", "0.9.0"], integrations: ["Argos : ajouter x", "Muse : consignes"] });
   assert.deepStrictEqual(notesDeVersion(journal, "0.9.0", "0.9.0").versions, []);

@@ -1,7 +1,7 @@
 # Retour d'usage : envoi d'un mail avec pièce jointe (Gmail puis Sogo), 20/10/2026
 
-Tâche : envoyer à Alice le PDF des flyers avec des consignes d'impression.
-Premier essai dans Gmail (abandonné à la demande de Louis), puis envoi par Sogo.
+Tâche : envoyer à un contact le PDF des flyers avec des consignes d'impression.
+Premier essai dans Gmail (abandonné à la demande de l'utilisateur), puis envoi par Sogo.
 Coût réel : environ 35 appels d'outils d'ABC, dont une trentaine pour Sogo.
 Coût visé : 3 ou 4 appels (ouvrir, rédiger et joindre, envoyer, vérifier).
 
@@ -36,7 +36,7 @@ Observé dans Sogo :
   « (115) » vers « (114) », message marqué comme lu) et ABC a répondu « Effet : inchangé ».
 - Le clic sur un message du dossier Envoyés l'a affiché dans le volet de lecture : « inchangé ».
 
-Conséquence : effet de bord non voulu (un message de Louis marqué comme lu, remis en non lu à la
+Conséquence : effet de bord non voulu (un message de l'utilisateur marqué comme lu, remis en non lu à la
 main) et captures d'écran supplémentaires pour savoir ce qui s'était passé.
 
 À faire : comparer aussi l'URL avec le fragment (`#...`), le titre (les compteurs de non lus y
@@ -62,7 +62,7 @@ renvoyer son libellé (« Alice Martin <alice.martin@exemple.fr> »).
 
 ### 5. Mémoire du site non proposée à l'arrivée
 
-Sogo est la boîte de Louis, utilisée souvent. Une macro « écrire un mail » (destinataires, objet,
+Sogo est la boîte universitaire de l'utilisateur, utilisée souvent. Une macro « écrire un mail » (destinataires, objet,
 corps HTML, pièces jointes, envoi, vérification dans Envoyés) aurait fait tout le travail en un
 appel. Je n'ai pas pensé à appeler `site_api list` (ma faute), mais ABC pourrait l'éviter :
 - `tabs_create` / `navigate` affichent d'office une ligne « Mémoire du site : 3 macros (…) ».
@@ -119,7 +119,7 @@ touche à un webmail ou à un formulaire.
 - Clic par coordonnées tirées d'une capture réduite au lieu d'une ref : c'est ce qui a ouvert le
   message par erreur.
 - Pas de `site_api list` à l'arrivée sur Sogo.
-- Gmail choisi d'abord, alors que le contexte de Louis désigne Sogo comme sa boîte universitaire.
+- Gmail choisi d'abord, alors que le contexte de l'utilisateur désigne Sogo comme sa boîte universitaire.
 
 ## Priorités proposées
 

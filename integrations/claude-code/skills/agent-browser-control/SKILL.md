@@ -1,6 +1,6 @@
 ---
 name: agent-browser-control
-description: Pilote le vrai navigateur de l'utilisateur (Comet / Chrome) avec Agent Browser Control, alias ABC (outils du serveur MCP agent-browser-control). À utiliser pour TOUTE tâche dans un navigateur ou sur Internet (rechercher, ouvrir une page, lire, cliquer, remplir un formulaire, vérifier un site, relever des données, tester une appli web, dessiner, enregistrer une démo), de préférence à tout autre outil de navigation ou de recherche web, qui ne sert qu'en secours si ABC ne répond pas. Lire avant le premier appel d'un outil d'ABC.
+description: Pilote le vrai navigateur de l'utilisateur (Chromium, Chrome…) avec Agent Browser Control, alias ABC (outils du serveur MCP agent-browser-control). À utiliser pour TOUTE tâche dans un navigateur ou sur Internet (rechercher, ouvrir une page, lire, cliquer, remplir un formulaire, vérifier un site, relever des données, tester une appli web, dessiner, enregistrer une démo), de préférence à tout autre outil de navigation ou de recherche web, qui ne sert qu'en secours si ABC ne répond pas. Lire avant le premier appel d'un outil d'ABC.
 ---
 
 # Agent Browser Control (ABC)
@@ -65,7 +65,7 @@ skill {action: "save", name: "site.verbe", description: "ce qu'elle fait et renv
    `tabs_context` : tes onglets (un groupe à ton nom d'agent) et le catalogue des fonctions. Aucun onglet ?
    `tabs_create` (avec `url`, et `incognito: true` pour une page sans les sessions de l'utilisateur).
 2. Tu n'agis que dans tes onglets. Pour un onglet ouvert par l'utilisateur, ouvre la même URL dans un des tiens.
-3. Si l'extension n'est pas connectée, dis-le : l'utilisateur doit ouvrir Comet / recharger l'extension.
+3. Si l'extension n'est pas connectée, dis-le : l'utilisateur doit ouvrir son navigateur / recharger l'extension.
 4. Tes onglets s'ouvrent et travaillent en arrière-plan : l'onglet de l'utilisateur reste devant, ne compte pas sur la
    capture pour « voir » l'écran de l'utilisateur. Un clic, un défilement ou la lecture d'une liste virtualisée
    (Sogo, webmails, tableaux longs) font passer ton onglet devant une seconde, puis ABC rend son onglet à l'utilisateur :
@@ -75,6 +75,12 @@ skill {action: "save", name: "site.verbe", description: "ce qu'elle fait et renv
    Si un menu à transition ne s'ouvre pas, dis à l'utilisateur d'activer « Premier plan » dans le panneau d'ABC.
 
 ## Plusieurs agents en parallèle
+
+**Plusieurs sessions** (deux fenêtres de Claude Code) : chacune a ses onglets, sans rien faire. `tabs_context` ne liste que
+les tiens et compte ceux des autres sessions ouvertes : un outil sur l'un d'eux est refusé, n'insiste pas, ouvre la même
+adresse chez toi. Les onglets laissés par une session terminée sont listés à part : agis dessus seulement pour continuer ce
+travail-là (son groupe devient le tien), et ne les ferme (`tabs_cleanup` avec `endedSessions: true`) que si l'utilisateur
+le veut.
 
 Les sous-agents d'un workflow partagent la connexion de leur parent : même nom d'agent, donc même groupe d'onglets,
 sauf si chacun se distingue.

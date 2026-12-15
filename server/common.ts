@@ -40,6 +40,9 @@ export function cleanAgent(value: unknown): string {
   return name || "agent";
 }
 
+/** Identifiant de session du shim, ou undefined s'il n'en a pas la forme. */
+export const cleanSession = (value: unknown): string | undefined => (typeof value === "string" && /^[\w-]{1,64}$/.test(value) ? value : undefined);
+
 /** Valide le corps d'un appel (/call) : objet avec `tool` chaîne, `args` objet facultatif. null sinon. */
 export function parseCallRequest(body: unknown): CallRequest | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
@@ -47,7 +50,7 @@ export function parseCallRequest(body: unknown): CallRequest | null {
   if (typeof o.tool !== "string" || !o.tool.trim() || o.tool.length > 100) return null;
   const args = o.args ?? {};
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  const session = typeof o.session === "string" && /^[\w-]{1,64}$/.test(o.session) ? o.session : undefined;
+  const session = cleanSession(o.session);
   return { agent: cleanAgent(o.agent), tool: o.tool, args: args as Record<string, unknown>, ...(session ? { session } : {}) };
 }
 

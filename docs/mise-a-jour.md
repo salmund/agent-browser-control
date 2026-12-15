@@ -128,7 +128,9 @@ Règles pour toute modification d'ABC, par une personne ou par un agent :
    (un assistant, les consignes des agents, les scripts d'un appareil) garde son ancien nom à côté du nouveau pendant au moins
    une version, puis l'ancien disparaît dans une version suivante.
 4. **Pas de nouvelle dépendance `file:..`** : un autre appareil ne l'a pas. La mise à jour détecte celles qui
-   manquent et le dit, mais le mieux est de publier la dépendance ou de l'intégrer au dépôt.
+   manquent et le dit, mais le mieux est de publier la dépendance ou de l'intégrer au dépôt. Un module propre à un
+   appareil (autoCaptcha) va dans `optionalDependencies`, chargé à l'usage : sans lui, ABC démarre et son outil
+   n'est pas servi (`servedTools`, `server/captcha.ts`).
 5. **Chaque version** : la version partout où `test/version.ts` la vérifie, et une entrée dans `CHANGELOG.md`,
    avec une rubrique `### Intégrations` pour ce qui vit hors du dépôt (liste d'outils d'un assistant, consignes des
    agents, scripts d'un appareil). Chaque appareil la reçoit dans sa notification.

@@ -59,7 +59,8 @@
 ## Installation
 
 > Prérequis : **Node.js 22.18+** et un navigateur Chromium (testé sur Comet, prévu pour Chrome, Edge, Brave…).
-> Facultatif : [yt-dlp](https://github.com/yt-dlp/yt-dlp) et ffmpeg pour `download_media`.
+> Facultatif : [yt-dlp](https://github.com/yt-dlp/yt-dlp) et ffmpeg pour `download_media` ; le module privé autoCaptcha
+> pour `captcha_solve` (sans lui, l'outil n'est pas proposé et `ask_human` vous passe la main).
 
 **1. Récupérer le projet** (ou en une ligne : voir install.ps1 / install.sh)
 
@@ -131,6 +132,11 @@ nom. Chacun passe alors un `label` court à `tabs_context` et `tabs_create` : il
 (couleur distincte), sa pastille dans le panneau et ses lignes étiquetées dans le journal. Sans `label`, rien ne
 change. Les onglets restent à l'agent de base : le cloisonnement entre sous-agents repose sur la discipline
 (chacun ne travaille que sur ses onglets), pas sur une interdiction.
+
+**Plusieurs sessions d'un même agent.** Deux fenêtres de Claude Code ouvertes en même temps ont chacune leur groupe
+(« claude-code », « claude-code · session 2 ») et leur ligne dans le panneau ; aucune ne peut lire, piloter ni fermer les
+onglets de l'autre. Quand une session se termine, ses onglets restent là : la suivante les voit à part et peut les
+reprendre.
 
 **Votre navigateur reste à vous.** Par défaut, les agents travaillent en arrière-plan : ils n'ouvrent pas leurs onglets
 au premier plan et ne changent pas votre onglet actif. Mais Chrome ne dessine pas un onglet masqué : les listes

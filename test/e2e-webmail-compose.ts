@@ -1,5 +1,5 @@
 /**
- * Test end-to-end des gains de vitesse issus du retour d'usage « mail à Alice » (20/10/2026),
+ * Test end-to-end des gains de vitesse issus du retour d'usage « mail avec pièce jointe » (20/10/2026),
  * sur une fausse page de webmail (fixture injectée dans un onglet example.com) :
  * 1. Éditeur riche à API (CKEditor 5 simulé) : form_input passe par setData, texte multiligne en vrais
  *    paragraphes, format markdown (listes, gras), pas de paragraphe vide en trop.
@@ -103,11 +103,11 @@ try {
     textOf(await call("javascript", { tabId, code })).replace(/^<page_content[^>]*>\n?/, "").replace(/\n?<\/page_content>\s*$/, "");
 
   console.log("\n1. Éditeur riche à API (setData)...");
-  const body = "Salut Alice,\n\nVoici le PDF.\nÀ bientôt,\n\nLouis";
+  const body = "Salut Alice,\n\nVoici le PDF.\nÀ bientôt,\n\nCamille";
   const r1 = textOf(await call("form_input", { tabId, ref: await refOf("Corps du message"), value: body }));
   console.log(r1);
   assert.ok(/CKEditor 5 \(setData\)/.test(r1), "API de l'éditeur utilisée");
-  assert.strictEqual((await js("document.getElementById('ed').innerHTML")).trim(), "<p>Salut Alice,</p><p>Voici le PDF.<br>À bientôt,</p><p>Louis</p>", "vrais paragraphes, aucun paragraphe vide");
+  assert.strictEqual((await js("document.getElementById('ed').innerHTML")).trim(), "<p>Salut Alice,</p><p>Voici le PDF.<br>À bientôt,</p><p>Camille</p>", "vrais paragraphes, aucun paragraphe vide");
   assert.strictEqual((await js("String(window.__wildInput || 0)")).trim(), "0", "aucun insertText sauvage dans l'éditeur");
   const r1b = textOf(await call("form_input", { tabId, ref: await refOf("Corps du message"), value: "Liste :\n\n1. un\n2. **deux**\n\n- a\n- b", format: "markdown" }));
   assert.ok(/CKEditor 5/.test(r1b), "markdown aussi par l'API");

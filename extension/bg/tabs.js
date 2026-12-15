@@ -38,7 +38,8 @@ const ownsTitle = (agent, title) => {
 /** Étiquette du sous-agent d'un groupe, « » pour le groupe de l'agent lui-même. */
 const labelOfTitle = (agent, title) => withoutPrivate(title).slice(agent.length + LABEL_SEP.length) || "";
 
-async function getGroupId(agent, incognito = false, label = "") {
+async function getGroupId(agent, incognito = false, label = "", who = NO_SESSION) {
+  if (who.session) return (await sessionGroup(agent, who, label, incognito))?.id ?? null;
   const title = groupTitle(agent, incognito, label);
   const { groups = {} } = await chrome.storage.session.get("groups");
   const groupId = groups[title];
@@ -102,11 +103,13 @@ async function newGroupColor(agent, incognito, label) {
   return GROUP_COLORS[start];
 }
 
-/** Qui agit, pour le journal : l'agent, ou son sous-agent (étiquette donnée, ou groupe de l'onglet visé). */
-async function actorOf(agent, tool, args, knownTab) {
+/** Qui agit, pour le journal : l'agent, sa session ou son sous-agent (étiquette donnée, ou groupe de l'onglet visé). */
+async function actorOf(agent, tool, args, knownTab, who = NO_SESSION) {
   const label = tool === "tabs_create" || tool === "tabs_context" ? cleanLabel(args.label) : "";
-  if (label) return groupTitle(agent, false, label);
-  if (typeof args.tabId !== "number") return agent;
+  if (label || typeof args.tabId !== "number") {
+    const own = who.session ? await sessionGroup(agent, who, label) : null;
+    return own && ownsTitle(agent, own.title) ? withoutPrivate(own.title) : groupTitle(agent, false, label);
+  }
   const tab = knownTab ?? (await chrome.tabs.get(args.tabId).catch(() => null));
   const groupId = tab ? (tab.groupId >= 0 ? tab.groupId : adoptedTabs.get(tab.id)?.groupId) : undefined;
   const group = groupId !== undefined ? await chrome.tabGroups.get(groupId).catch(() => null) : null;
@@ -262,23 +265,32 @@ function tabMeta(tab) {
   return parts.join(", ");
 }
 
-async function tabsContext(agent, { label } = {}) {
+async function tabsContext(agent, { label } = {}, who = NO_SESSION) {
   const wanted = cleanLabel(label);
-  const groups = (await agentGroups(agent)).filter((g) => !wanted || labelOfTitle(agent, g.title) === wanted);
-  const lines = [];
+  await groupOwnersLoaded;
+  const groups = (await agentGroups(agent)).filter((g) => !wanted || labelOfGroup(agent, g) === wanted);
+  const lines = { mine: [], free: [], taken: [] };
   for (const group of groups) {
-    const tag = labelOfTitle(agent, group.title);
-    for (const tab of await chrome.tabs.query({ groupId: group.id })) lines.push(formatTab(tab, wanted ? "" : tag, tabMeta(tab)));
+    const tag = wanted ? "" : labelOfGroup(agent, group);
+    const list = lines[groupStanding(group.id, who)];
+    for (const tab of await chrome.tabs.query({ groupId: group.id })) list.push(formatTab(tab, tag, tabMeta(tab)));
     for (const tab of await adoptedTabsOf([group.id])) {
-      lines.push(formatTab(tab, wanted ? "" : tag, `fenêtre popup ouverte par l'onglet ${adoptedTabs.get(tab.id).opener}`));
+      list.push(formatTab(tab, tag, `fenêtre popup ouverte par l'onglet ${adoptedTabs.get(tab.id).opener}`));
     }
   }
-  const who = wanted ? groupTitle(agent, false, wanted) : agent;
-  if (!lines.length) {
-    return ok(text(`Aucun onglet pour l'agent « ${who} ». Créer un onglet avec tabs_create${wanted ? ` (label: "${wanted}")` : ""}, sauf si un verbe (search, read_urls, une fonction skill) fait le travail : il ouvre et referme ses onglets lui-même.`));
+  const { mine, free, taken } = lines;
+  const name = wanted ? groupTitle(agent, false, wanted) : agent;
+  const parts = [];
+  if (mine.length) parts.push(`Onglets de l'agent « ${name} » (${mine.length}) :\n${mine.join("\n")}`);
+  else {
+    parts.push(`Aucun onglet pour l'agent « ${name} »${free.length || taken.length ? " dans cette session" : ""}. Créer un onglet avec tabs_create${wanted ? ` (label: "${wanted}")` : ""}, sauf si un verbe (search, read_urls, une fonction skill) fait le travail : il ouvre et referme ses onglets lui-même.`);
   }
-  const hint = lines.length >= 8 ? "\nAstuce : tabs_cleanup ferme les onglets inactifs (dryRun: true pour prévisualiser)." : "";
-  return ok(text(`Onglets de l'agent « ${who} » (${lines.length}) :\n${lines.join("\n")}${hint}`));
+  if (free.length) {
+    parts.push(`Onglets laissés par une session terminée (${free.length}), à reprendre seulement pour continuer ce travail-là (agir sur l'un d'eux reprend son groupe) :\n${free.join("\n")}`);
+  }
+  if (taken.length) parts.push(`${taken.length} autre(s) onglet(s) à d'autres sessions ouvertes de « ${agent} », hors de portée de celle-ci.`);
+  if (mine.length >= 8) parts.push("Astuce : tabs_cleanup ferme les onglets inactifs (dryRun: true pour prévisualiser).");
+  return ok(text(parts.join("\n")));
 }
 
 // La création d'un onglet et de son groupe est sérialisée : des sous-agents qui ouvrent leur premier onglet
@@ -305,9 +317,9 @@ async function retryTabEdit(fn, attempts = 5, delayMs = 150) {
   }
 }
 
-async function createGroupedTab(agent, incognito, tag) {
+async function createGroupedTab(agent, incognito, tag, who) {
   const foreground = await foregroundTabs();
-  const groupId = await getGroupId(agent, incognito, tag);
+  const groupId = await getGroupId(agent, incognito, tag, who);
   let windowId = groupId === null ? undefined : (await chrome.tabGroups.get(groupId)).windowId;
   let tab = null;
   if (incognito && windowId === undefined) {
@@ -339,9 +351,10 @@ async function createGroupedTab(agent, incognito, tag) {
   // Chrome ne décharge pas un onglet d'agent pour libérer de la mémoire : l'agent y perdrait sa page.
   await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
   if (groupId === null) {
-    const title = groupTitle(agent, incognito, tag);
+    const title = await newGroupTitle(agent, incognito, tag, who);
     const newGroup = await retryTabEdit(() => chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } }));
-    const color = await newGroupColor(agent, incognito, tag);
+    if (who.session) await setGroupOwner(newGroup, { session: who.session, label: tag, incognito });
+    const color = await newGroupColor(agent, incognito, labelOfTitle(agent, title));
     await retryTabEdit(() => chrome.tabGroups.update(newGroup, { title, color }));
     await setGroupId(title, newGroup);
   } else {
@@ -362,13 +375,13 @@ async function leaveWindowAsItWas(before) {
   }
 }
 
-async function tabsCreate(agent, { url, incognito = false, label, snapshot = false, read, wait }) {
+async function tabsCreate(agent, { url, incognito = false, label, snapshot = false, read, wait }, who = NO_SESSION) {
   // Durée de chaque étape (ms depuis le début), écrite au journal du démon : de quoi savoir où passe le temps.
   const t0 = Date.now();
   const phases = {};
   const mark = (name) => (phases[name] = Date.now() - t0);
   if (url) await assertAllowed(normalizeUrl(url));
-  const tab = await withGroupLock(() => createGroupedTab(agent, incognito, cleanLabel(label)));
+  const tab = await withGroupLock(() => createGroupedTab(agent, incognito === true, cleanLabel(label), who));
   mark("onglet");
   // Attacher le debugger avant de charger la page pour capturer console et réseau dès le début.
   await ensureAttached(tab.id).catch(() => {});
@@ -401,14 +414,19 @@ async function tabsClose(agent, { tabId }) {
  * onglet, aide à choisir le seuil). Protégés par défaut : onglet actif, épinglé,
  * avec du son, ou d'activité inconnue (on ne ferme jamais à l'aveugle).
  * dryRun: true ne ferme rien, liste seulement ce qui serait fermé.
+ * Seulement les onglets de cette session ; endedSessions: true ajoute ceux des sessions terminées. Ceux d'une autre
+ * session ouverte ne sont jamais fermés.
  */
-async function tabsCleanup(agent, { label, olderThanMinutes = 60, keepActive = true, keepPinned = true, keepAudible = true, dryRun = false } = {}) {
+async function tabsCleanup(agent, { label, olderThanMinutes = 60, keepActive = true, keepPinned = true, keepAudible = true, endedSessions = false, dryRun = false } = {}, who = NO_SESSION) {
   const minutes = Number(olderThanMinutes);
   if (!Number.isFinite(minutes) || minutes < 0) throw new Error("'olderThanMinutes' doit être un nombre de minutes positif.");
   const tag = cleanLabel(label);
-  const tabs = await agentTabs(agent, tag);
-  const who = tag ? groupTitle(agent, false, tag) : agent;
-  if (!tabs.length) return ok(text(`Aucun onglet pour l'agent « ${who} ».`));
+  await groupOwnersLoaded;
+  const reach = endedSessions === true ? ["mine", "free"] : ["mine"];
+  const groups = (await agentGroups(agent)).filter((g) => (!tag || labelOfGroup(agent, g) === tag) && reach.includes(groupStanding(g.id, who)));
+  const tabs = (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).flat();
+  const name = tag ? groupTitle(agent, false, tag) : agent;
+  if (!tabs.length) return ok(text(`Aucun onglet pour l'agent « ${name} »${who.session && !endedSessions ? " dans cette session (endedSessions: true : aussi ceux des sessions terminées)" : ""}.`));
   const { close, kept } = globalThis.AbcTabHygiene.pickCleanupCandidates(
     tabs.map((t) => ({
       id: t.id, active: t.active, pinned: t.pinned, audible: t.audible,

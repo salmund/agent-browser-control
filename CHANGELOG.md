@@ -4,6 +4,21 @@ Ce qui change à chaque version. La rubrique « Intégrations » dit ce qui est 
 branchés sur ABC, consignes des agents, scripts d'un appareil) : `npm run update` la rappelle dans la notification de chaque
 appareil qui franchit la version.
 
+## 0.12.0
+
+- Sessions parallèles : deux sessions ouvertes du même agent (deux fenêtres de Claude Code) ont chacune leur groupe
+  d'onglets et leur ligne dans le panneau. Avant, elles partageaient tout : l'une pouvait lire, piloter ou fermer
+  (`tabs_cleanup`) les onglets de l'autre. Les onglets d'une session terminée sont listés à part par `tabs_context` et
+  reviennent à la session qui agit dessus ; `tabs_cleanup` ne les ferme qu'avec `endedSessions: true`.
+- autoCaptcha devient facultatif : sans ce module privé, le démon démarre (il plantait sur tout appareil qui ne l'avait
+  pas, et la CI avec lui), `captcha_solve` n'est pas servi et une mise à jour n'est plus refusée.
+
+### Intégrations
+
+- Sessions d'agents déjà ouvertes : leur shim ne s'annonce pas encore, ABC les croit terminées après 30 min sans appel.
+  Les relancer une fois.
+- Consignes des agents (`SKILL.md`) : rubrique « Plusieurs sessions », recopiée par la mise à jour.
+
 ## 0.11.2
 
 - `file_upload` dans une iframe d'une autre origine (processus à part : le fil temporaire du Mode IA de Google,

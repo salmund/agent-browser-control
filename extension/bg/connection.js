@@ -59,7 +59,7 @@ function connect() {
     // Le démon a abandonné un appel (délai dépassé, client parti) : on coupe le travail restant.
     if (msg.type === "cancel") return cancelDaemonCall(msg.id);
     if (msg.type === "pong" || typeof msg.id !== "number") return;
-    const result = await runTool(msg.agent, msg.tool, msg.args ?? {}, { daemonId: msg.id });
+    const result = await runTool(msg.agent, msg.tool, msg.args ?? {}, { daemonId: msg.id, who: callerOf(msg) });
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ id: msg.id, result }));
   };
 
@@ -296,7 +296,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         daemonRpc("skill-source", { name: msg.args?.name, args: msg.args?.args ?? {}, agent: run.agent })
           .then((src) => reply({ content: [text(JSON.stringify(src))] }), (err) => reply(fail(err.message)));
       }
-      else runTool(run.agent, msg.tool, msg.args ?? {}, { parentRun: msg.runId }).then((r) => withDaemonAttachments(msg.tool, r)).then(reply);
+      else runTool(run.agent, msg.tool, msg.args ?? {}, { parentRun: msg.runId, who: run.who }).then((r) => withDaemonAttachments(msg.tool, r)).then(reply);
       return true;
     }
     case "script-stuck":

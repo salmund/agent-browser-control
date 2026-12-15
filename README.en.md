@@ -59,7 +59,8 @@
 ## Installation
 
 > Requirements: **Node.js 22.18+** and a Chromium-based browser (tested on Comet, meant for Chrome, Edge, Brave…).
-> Optional: [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg for `download_media`.
+> Optional: [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg for `download_media`; the private autoCaptcha module for
+> `captcha_solve` (without it, the tool isn't offered and `ask_human` hands over to you).
 
 **1. Get the project** (one-liner: see install.ps1 / install.sh)
 
@@ -130,6 +131,10 @@ passes a short `label` to `tabs_context` and `tabs_create`: it gets its own "age
 colour), its own chip in the panel and labelled lines in the log. Without `label`, nothing changes. Tabs still
 belong to the base agent: separation between sub-agents relies on discipline (each one only works on its own
 tabs), not on a prohibition.
+
+**Several sessions of the same agent.** Two Claude Code windows open at the same time each get their own group
+("claude-code", "claude-code · session 2") and their own line in the panel; neither can read, drive or close the other's
+tabs. When a session ends, its tabs stay: the next one sees them listed apart and can take them over.
 
 **Your browser stays yours.** By default, agents work in the background: they don't open their tabs in the foreground
 and don't change your active tab. But Chrome doesn't paint a hidden tab: virtualized lists (AngularJS Material, CDK,
